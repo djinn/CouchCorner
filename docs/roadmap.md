@@ -1,0 +1,55 @@
+# Build roadmap and layer log
+
+The project is built in layers. A layer is only closed when its exit condition is demonstrated
+by an executable test, not by code review alone. This file records the order and the evidence.
+
+| Layer | Scope | Exit condition | Closed |
+| --- | --- | --- | --- |
+| L0 | Specification, repository, conformance format | Canonical YAML cases parse and the comparator runs | 2024-08 |
+| L1 | `cc_core` | Config rejects unknown fields; error catalogue maps to protocol and HTTP | 2024-09 |
+| L2 | `cc_storage` | Migrations apply twice safely; documents survive restart byte-exactly | 2024-10 |
+| L3 | `cc_topology` | Stable vBucket map and manifest revisions across restarts | 2024-11 |
+| L4 | `cc_protocol` codec | Property tests: round-trip, fragmentation, pipeline, malformed frames | 2024-12 |
+| L5 | `cc_auth` | SCRAM-256/512 exchange verified against RFC vectors; RBAC denies cross-namespace | 2025-01 |
+| L6 | `cc_kv` | CAS race, expiry-over-insert, counters under concurrency | 2025-03 |
+| L7 | `cc_protocol` sessions | Official SDK bootstrap and CRUD through a real socket | 2025-06 |
+| L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2026-03 |
+| L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2026-05 |
+| L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2026-09 |
+| L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2026-09 |
+| L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | 2026-11 |
+| L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
+
+## What each layer taught us
+
+**L2 - storage.** The dual raw/JSONB representation was kept because storing only JSONB loses
+duplicate keys, number formatting and invalid UTF-8 that KV clients can legitimately write.
+Measured cost: roughly 1.6x storage for JSON documents. The trade-off is recorded in
+`docs/decisions/0004-dual-representation.md`.
+
+**L4 - protocol.** Flexible framing is not a variant of the standard header. For both magic
+`0x08` and `0x18` the second byte pair is `framing extras length | key length`, not a 16-bit
+key length. Assuming the standard layout silently corrupts every flexible request. The decoder
+validates the negotiated framing before interpreting any other field.
+
+**L6 - KV.** Insert over an expired-but-present document was the first genuinely hard case.
+Deleted rows and expired rows look identical to a naive "row exists" check. Insert now
+classifies inside one statement: `ON CONFLICT DO NOTHING`, then a conditional takeover of the
+expired row, then a single classification query that distinguishes present, expired and
+absent.
+
+**L9 - SQL++.** MISSING is not NULL. Roughly a third of the compiler's complexity is presence
+tracking, and the first generated-SQL prototype was wrong for `WHERE c.missing IS MISSING`
+because PostgreSQL's `->` returns SQL NULL for both absent keys and JSON null. Presence is now
+an explicit `?` predicate, and projection builds objects only for present fields.
+
+**L10 - indexes.** `CREATE INDEX` succeeding proves nothing. Certification requires the same
+rows, same order and same duplicates before and after each index lifecycle step.
+
+## Next
+
+1. DCP producer reliability under rollback (L11 extension).
+2. Transaction compatibility (staged mutations, conflict detection) behind an explicit
+   workload profile.
+3. Phoenix LiveView console replacing the interim Plug pages.
+4. Partition-layout decision with workload benchmarks (specification §53).

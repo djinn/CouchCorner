@@ -1,0 +1,80 @@
+name: couchcorner
+
+# Development topology: PostgreSQL, one gateway, an optional pinned reference Couchbase server
+# for differential runs, Toxiproxy for fault injection, and a Prometheus scrape target.
+#
+#   docker compose -f deployment/compose/compose.yaml up -d --build
+#   open http://127.0.0.1:8091  (console, user: Administrator, password: password)
+
+services:
+  postgres:
+    image: postgres:17.2-bookworm
+    environment:
+      POSTGRES_USER: couchcorner
+      POSTGRES_PASSWORD: couchcorner
+      POSTGRES_DB: couchcorner
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    command:
+      - postgres
+      - -c
+      - max_connections=300
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - synchronous_commit=on
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U couchcorner -d couchcorner"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  couchcorner:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://couchcorner:couchcorner@postgres:5432/couchcorner
+      CC_ALLOW_PLAINTEXT: "true"
+      CC_ADVERTISED_HOST: 127.0.0.1
+      CC_START_LISTENERS: "true"
+      CC_DURABILITY_PROFILE: single-primary
+      CC_AUTO_MIGRATE: "true"
+      CC_AUTO_SEED: "true"
+    ports:
+      - "11210:11210"
+      - "11207:11207"
+      - "8091:8091"
+      - "18091:18091"
+      - "8093:8093"
+      - "18093:18093"
+      - "9090:9090"
+
+  # Reference server. Pin the tag; never test against "latest". Community edition is used for
+  # the development profile; features unavailable in CE are excluded from the certified set.
+  couchbase-reference:
+    image: couchbase:community-7.6.6
+    profiles: ["reference"]
+    ports:
+      - "11211:11210"
+      - "18094:8091"
+      - "18095:8093"
+    volumes:
+      - cbref:/opt/couchbase/var
+
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.11.0
+    profiles: ["chaos"]
+    ports:
+      - "8474:8474"
+      - "12000-12010:12000-12010"
+
+volumes:
+  pgdata:
+  cbref:
