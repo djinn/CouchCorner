@@ -7,54 +7,38 @@ import Config
 config :cc_storage,
   database_url: System.get_env("DATABASE_URL"),
   pool_sizes: %{
-    kv: env_int("CC_POOL_KV", 32),
-    query: env_int("CC_POOL_QUERY", 16),
-    admin: env_int("CC_POOL_ADMIN", 4),
-    migration: env_int("CC_POOL_MIGRATION", 8)
+    kv: CouchCorner.Core.Config.env_int("CC_POOL_KV", 32),
+    query: CouchCorner.Core.Config.env_int("CC_POOL_QUERY", 16),
+    admin: CouchCorner.Core.Config.env_int("CC_POOL_ADMIN", 4),
+    migration: CouchCorner.Core.Config.env_int("CC_POOL_MIGRATION", 8)
   }
 
 config :cc_protocol,
-  kv_port: env_int("CC_KV_PORT", 11_207),
-  kv_plaintext_port: env_int("CC_KV_PLAINTEXT_PORT", 11_210),
-  max_connections: env_int("CC_MAX_CONNECTIONS", 10_000),
-  max_inflight_per_connection: env_int("CC_MAX_INFLIGHT", 128),
-  max_frame_bytes: env_int("CC_MAX_FRAME_BYTES", 33_554_432),
-  allow_plaintext: env_bool("CC_ALLOW_PLAINTEXT", false),
+  kv_port: CouchCorner.Core.Config.env_int("CC_KV_PORT", 11_207),
+  kv_plaintext_port: CouchCorner.Core.Config.env_int("CC_KV_PLAINTEXT_PORT", 11_210),
+  max_connections: CouchCorner.Core.Config.env_int("CC_MAX_CONNECTIONS", 10_000),
+  max_inflight_per_connection: CouchCorner.Core.Config.env_int("CC_MAX_INFLIGHT", 128),
+  max_frame_bytes: CouchCorner.Core.Config.env_int("CC_MAX_FRAME_BYTES", 33_554_432),
+  allow_plaintext: CouchCorner.Core.Config.env_bool("CC_ALLOW_PLAINTEXT", false),
   tls_certfile: System.get_env("CC_TLS_CERTFILE"),
   tls_keyfile: System.get_env("CC_TLS_KEYFILE")
 
 config :cc_sqlpp,
-  query_port: env_int("CC_QUERY_PORT", 18_093),
-  query_plaintext_port: env_int("CC_QUERY_PLAINTEXT_PORT", 8_093),
-  max_concurrent_queries: env_int("CC_MAX_CONCURRENT_QUERIES", 64),
-  default_timeout_ms: env_int("CC_QUERY_TIMEOUT_MS", 75_000)
+  query_port: CouchCorner.Core.Config.env_int("CC_QUERY_PORT", 18_093),
+  query_plaintext_port: CouchCorner.Core.Config.env_int("CC_QUERY_PLAINTEXT_PORT", 8_093),
+  max_concurrent_queries: CouchCorner.Core.Config.env_int("CC_MAX_CONCURRENT_QUERIES", 64),
+  default_timeout_ms: CouchCorner.Core.Config.env_int("CC_QUERY_TIMEOUT_MS", 75_000)
 
 config :cc_management,
-  management_port: env_int("CC_MANAGEMENT_PORT", 18_091),
-  management_plaintext_port: env_int("CC_MANAGEMENT_PLAINTEXT_PORT", 8_091),
-  metrics_port: env_int("CC_METRICS_PORT", 9_090)
+  management_port: CouchCorner.Core.Config.env_int("CC_MANAGEMENT_PORT", 18_091),
+  management_plaintext_port: CouchCorner.Core.Config.env_int("CC_MANAGEMENT_PLAINTEXT_PORT", 8_091),
+  metrics_port: CouchCorner.Core.Config.env_int("CC_METRICS_PORT", 9_090)
 
-config :cc_telemetry, enabled: env_bool("CC_TELEMETRY", true)
+config :cc_telemetry, enabled: CouchCorner.Core.Config.env_bool("CC_TELEMETRY", true)
 
 config :couchcorner,
-  start_listeners: env_bool("CC_START_LISTENERS", true),
+  start_listeners: CouchCorner.Core.Config.env_bool("CC_START_LISTENERS", true),
   node_name: System.get_env("CC_NODE_NAME", "couchcorner-1"),
   advertised_host: System.get_env("CC_ADVERTISED_HOST", "127.0.0.1"),
   durability_profile: System.get_env("CC_DURABILITY_PROFILE", "single-primary"),
   reference_profile: System.get_env("CC_REFERENCE_PROFILE", "couchbase-7.6")
-
-defp env_int(name, default) do
-  case System.get_env(name) do
-    nil -> default
-    "" -> default
-    value -> String.to_integer(value)
-  end
-end
-
-defp env_bool(name, default) do
-  case System.get_env(name) do
-    nil -> default
-    "" -> default
-    value -> value in ["1", "true", "TRUE", "yes", "on"]
-  end
-end
