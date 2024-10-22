@@ -14,6 +14,7 @@ defmodule CouchCorner.Core.UUID do
   def v7 do
     <<_a::48, _::4, b::12, _::2, c::62>> = :crypto.strong_rand_bytes(16)
     ms = System.system_time(:millisecond) |> Bitwise.band((1 <<< 48) - 1)
+
     <<ms::48, 0x7::4, b::12, 0b10::2, c::62>>
     |> format()
   end
@@ -45,5 +46,4 @@ defmodule CouchCorner.Core.UUID do
     |> String.downcase()
     |> String.pad_leading(width, "0")
   end
-
 end

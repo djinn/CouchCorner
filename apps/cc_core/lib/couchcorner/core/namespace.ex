@@ -14,7 +14,9 @@ defmodule CouchCorner.Core.Namespace do
             collection: "_default",
             bucket_id: nil,
             scope_id: nil,
-            collection_id: nil
+            collection_id: nil,
+            bucket_max_ttl: 0,
+            collection_max_ttl: nil
 
   @type t :: %__MODULE__{
           bucket: String.t(),
@@ -22,7 +24,9 @@ defmodule CouchCorner.Core.Namespace do
           collection: String.t(),
           bucket_id: integer() | nil,
           scope_id: integer() | nil,
-          collection_id: integer() | nil
+          collection_id: integer() | nil,
+          bucket_max_ttl: non_neg_integer(),
+          collection_max_ttl: non_neg_integer() | nil
         }
 
   @doc "The canonical `bucket.scope.collection` form used in SQL++ and diagnostics."
@@ -44,9 +48,14 @@ defmodule CouchCorner.Core.Namespace do
   @spec parse(String.t()) :: {:ok, t()} | {:error, :invalid_keyspace}
   def parse(path) when is_binary(path) do
     case split_path(path) do
-      {:ok, [bucket]} -> {:ok, %__MODULE__{bucket: bucket}}
-      {:ok, [bucket, scope, collection]} -> {:ok, %__MODULE__{bucket: bucket, scope: scope, collection: collection}}
-      _ -> {:error, :invalid_keyspace}
+      {:ok, [bucket]} ->
+        {:ok, %__MODULE__{bucket: bucket}}
+
+      {:ok, [bucket, scope, collection]} ->
+        {:ok, %__MODULE__{bucket: bucket, scope: scope, collection: collection}}
+
+      _ ->
+        {:error, :invalid_keyspace}
     end
   end
 
@@ -62,7 +71,9 @@ defmodule CouchCorner.Core.Namespace do
 
   defp do_split(<<?`, rest::binary>>, acc, current, false), do: do_split(rest, acc, current, true)
   defp do_split(<<?`, rest::binary>>, acc, current, true), do: do_split(rest, acc, current, false)
-  defp do_split(<<?., rest::binary>>, acc, current, false), do: do_split(rest, [current | acc], "", false)
+
+  defp do_split(<<?., rest::binary>>, acc, current, false),
+    do: do_split(rest, [current | acc], "", false)
 
   defp do_split(<<char::utf8, rest::binary>>, acc, current, quoted),
     do: do_split(rest, acc, current <> <<char::utf8>>, quoted)

@@ -13,15 +13,14 @@ defmodule CouchCorner.Core.Error do
 
   alias CouchCorner.Core.Error.Redact
 
-  @enforce_keys [:kind, :message]
-  defstruct kind: :internal,
-            message: "Internal error",
-            status: :einternal,
-            query_code: 5000,
-            http_status: 500,
-            category: :internal,
-            retryable: false,
-            details: %{}
+  defexception kind: :internal,
+               message: "Internal error",
+               status: :einternal,
+               query_code: 5000,
+               http_status: 500,
+               category: :internal,
+               retryable: false,
+               details: %{}
 
   @type t :: %__MODULE__{
           kind: atom(),
@@ -36,82 +35,54 @@ defmodule CouchCorner.Core.Error do
 
   # kind => {query code, protocol status, http status, category, retryable, default message}
   @catalogue %{
-    key_not_found:
-      {12004, :key_enoent, 404, :not_found, false, "Document not found"},
-    key_exists:
-      {12009, :key_eexists, 409, :conflict, false, "Document already exists"},
-    cas_mismatch:
-      {12009, :key_eexists, 409, :conflict, false, "CAS mismatch"},
-    invalid_argument:
-      {1040, :einval, 400, :invalid, false, "Invalid argument"},
-    value_too_large:
-      {1040, :e2big, 413, :invalid, false, "Value too large"},
-    not_supported:
-      {5010, :not_supported, 501, :unsupported, false, "Operation not supported"},
-    unsupported_feature:
-      {5010, :not_supported, 501, :unsupported, false, "Unsupported feature"},
-    internal:
-      {5000, :einternal, 500, :internal, false, "Internal error"},
-    timeout:
-      {5000, :tmpfail, 408, :transient, true, "Request timed out"},
-    busy:
-      {5000, :ebusy, 429, :transient, true, "Server busy"},
-    temp_failure:
-      {5000, :tmpfail, 503, :transient, true, "Temporary failure"},
-    auth_failure:
-      {13014, :auth_error, 401, :security, false, "Authentication failure"},
-    auth_required:
-      {13014, :auth_error, 401, :security, false, "Authentication required"},
-    forbidden:
-      {13000, :eaccess, 403, :security, false, "Forbidden"},
-    no_bucket:
-      {12003, :no_bucket, 404, :not_found, false, "Bucket not found"},
+    key_not_found: {12004, :key_enoent, 404, :not_found, false, "Document not found"},
+    key_exists: {12009, :key_eexists, 409, :conflict, false, "Document already exists"},
+    cas_mismatch: {12009, :key_eexists, 409, :conflict, false, "CAS mismatch"},
+    invalid_argument: {1040, :einval, 400, :invalid, false, "Invalid argument"},
+    value_too_large: {1040, :e2big, 413, :invalid, false, "Value too large"},
+    not_supported: {5010, :not_supported, 501, :unsupported, false, "Operation not supported"},
+    unsupported_feature: {5010, :not_supported, 501, :unsupported, false, "Unsupported feature"},
+    internal: {5000, :einternal, 500, :internal, false, "Internal error"},
+    timeout: {5000, :tmpfail, 408, :transient, true, "Request timed out"},
+    busy: {5000, :ebusy, 429, :transient, true, "Server busy"},
+    temp_failure: {5000, :tmpfail, 503, :transient, true, "Temporary failure"},
+    auth_failure: {13014, :auth_error, 401, :security, false, "Authentication failure"},
+    auth_required: {13014, :auth_error, 401, :security, false, "Authentication required"},
+    forbidden: {13000, :eaccess, 403, :security, false, "Forbidden"},
+    no_bucket: {12003, :no_bucket, 404, :not_found, false, "Bucket not found"},
     unknown_collection:
       {12003, :unknown_collection, 404, :not_found, false, "Collection not found"},
     keyspace_not_found:
       {12003, :unknown_collection, 404, :not_found, false, "Keyspace not found in CB datastore"},
-    locked:
-      {12009, :locked, 409, :conflict, false, "Document is locked"},
+    locked: {12009, :locked, 409, :conflict, false, "Document is locked"},
     subdoc_path_not_found:
       {12004, :subdoc_path_not_found, 404, :not_found, false, "Subdocument path not found"},
     subdoc_path_exists:
       {12009, :subdoc_path_exists, 409, :conflict, false, "Subdocument path exists"},
-    subdoc_doc_not_json:
-      {5000, :subdoc_doc_not_json, 400, :invalid, false, "Document is not JSON"},
+    subdoc_doc_not_json: {5000, :subdoc_doc_not_json, 400, :invalid, false, "Document is not JSON"},
     subdoc_invalid_path:
       {5000, :subdoc_invalid_path, 400, :invalid, false, "Invalid subdocument path"},
     subdoc_delta_invalid:
       {5000, :subdoc_delta_invalid, 400, :invalid, false, "Subdocument delta invalid"},
+    delta_badval: {5000, :delta_badval, 400, :invalid, false, "Delta invalid"},
     subdoc_value_too_deep:
       {5000, :subdoc_value_too_deep, 400, :invalid, false, "Subdocument value too deep"},
     durability_impossible:
       {5000, :durability_impossible, 409, :unsupported, false, "Requested durability impossible"},
     durability_invalid_level:
       {5000, :durability_invalid_level, 400, :invalid, false, "Invalid durability level"},
-    parse_error:
-      {1000, :einval, 400, :invalid, false, "Parsing failure"},
-    syntax_error:
-      {1000, :einval, 400, :invalid, false, "Syntax error"},
-    keyspace_error:
-      {1040, :einval, 400, :invalid, false, "Invalid keyspace"},
-    invalid_function:
-      {1010, :einval, 400, :invalid, false, "Invalid function"},
-    parameter_missing:
-      {1040, :einval, 400, :invalid, false, "Missing query parameter"},
-    index_not_found:
-      {12016, :key_enoent, 404, :not_found, false, "Index not found"},
-    index_exists:
-      {12017, :key_eexists, 409, :conflict, false, "Index already exists"},
-    resource_exhausted:
-      {5000, :enomem, 429, :transient, true, "Resource limit exceeded"},
-    invalid_config:
-      {5000, :einval, 500, :internal, false, "Invalid configuration"},
-    migration_error:
-      {5000, :einternal, 500, :internal, false, "Migration error"},
-    verification_failed:
-      {5000, :einternal, 500, :internal, false, "Verification failed"},
-    conflict:
-      {12009, :key_eexists, 409, :conflict, false, "Conflict"}
+    parse_error: {1000, :einval, 400, :invalid, false, "Parsing failure"},
+    syntax_error: {1000, :einval, 400, :invalid, false, "Syntax error"},
+    keyspace_error: {1040, :einval, 400, :invalid, false, "Invalid keyspace"},
+    invalid_function: {1010, :einval, 400, :invalid, false, "Invalid function"},
+    parameter_missing: {1040, :einval, 400, :invalid, false, "Missing query parameter"},
+    index_not_found: {12016, :key_enoent, 404, :not_found, false, "Index not found"},
+    index_exists: {12017, :key_eexists, 409, :conflict, false, "Index already exists"},
+    resource_exhausted: {5000, :enomem, 429, :transient, true, "Resource limit exceeded"},
+    invalid_config: {5000, :einval, 500, :internal, false, "Invalid configuration"},
+    migration_error: {5000, :einternal, 500, :internal, false, "Migration error"},
+    verification_failed: {5000, :einternal, 500, :internal, false, "Verification failed"},
+    conflict: {12009, :key_eexists, 409, :conflict, false, "Conflict"}
   }
 
   @doc "Build an error of `kind`, optionally overriding fields."

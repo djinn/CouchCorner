@@ -15,8 +15,10 @@ defmodule CouchCorner.Core.TypesTest do
   end
 
   property "CAS round trips through decomposition" do
-    check all epoch <- integer(1..65_535),
-              value <- integer(0..((1 <<< 48) - 1)) do
+    check all(
+            epoch <- integer(1..65_535),
+            value <- integer(0..((1 <<< 48) - 1))
+          ) do
       assert {^epoch, ^value} = CAS.decompose(CAS.compose(epoch, value))
     end
   end
@@ -28,7 +30,7 @@ defmodule CouchCorner.Core.TypesTest do
   end
 
   property "every key maps inside the vBucket range" do
-    check all key <- binary(min_length: 1, max_length: 64) do
+    check all(key <- binary(min_length: 1, max_length: 64)) do
       vb = VBucket.vbucket(key)
       assert vb in 0..1023
     end
@@ -38,6 +40,7 @@ defmodule CouchCorner.Core.TypesTest do
     now = ~U[2026-12-02 00:00:00Z]
     assert Clock.expiry_to_timestamp(0, now) == nil
     assert Clock.expiry_to_timestamp(60, now) == DateTime.add(now, 60, :second)
+
     assert Clock.expiry_to_timestamp(Clock.relative_expiry_limit(), now) ==
              DateTime.add(now, Clock.relative_expiry_limit(), :second)
 

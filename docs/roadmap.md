@@ -53,3 +53,16 @@ rows, same order and same duplicates before and after each index lifecycle step.
    workload profile.
 3. Phoenix LiveView console replacing the interim Plug pages.
 4. Partition-layout decision with workload benchmarks (specification §53).
+
+## Postscript: two bugs worth remembering
+
+**Purge by ctid.** Deleting expired documents with `WHERE ctid IN (...)` looked correct and
+passed a single-collection test. On a partitioned table, `ctid` is only unique within a
+partition, so the statement deleted unrelated rows in other partitions. Physical cleanup now
+deletes by `(collection_id, document_key)`. The storage invariants test for "purge removes
+exactly this collection" caught it because the test created two collections.
+
+**CAS zero.** The allocator's initial in-memory state was `next: 0, max: 0`, which the
+"do I have a token left?" check interpreted as yes, handing out CAS 0. CAS 0 means "no CAS" in
+the protocol, so a conditional replace could have become unconditional. The allocator now starts
+empty and always reserves a block first.

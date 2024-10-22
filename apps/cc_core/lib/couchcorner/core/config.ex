@@ -189,7 +189,9 @@ defmodule CouchCorner.Core.Config do
   end
 
   defp elem!({:ok, raw}, _path), do: raw
-  defp elem!({:error, errors}, path), do: raise(ArgumentError, "cannot read #{path}: #{inspect(errors)}")
+
+  defp elem!({:error, errors}, path),
+    do: raise(ArgumentError, "cannot read #{path}: #{inspect(errors)}")
 
   @doc "Raise on invalid configuration. Used at boot."
   @spec from_env!(map()) :: config()
@@ -258,10 +260,12 @@ defmodule CouchCorner.Core.Config do
     |> maybe("server.kv.tls must be true in production", not kv_tls)
     |> maybe("server.query.tls must be true in production", not query_tls)
     |> maybe("server.management.tls must be true in production", not mgmt_tls)
-    |> maybe("server.kv.tls_certfile is required when TLS is enabled",
+    |> maybe(
+      "server.kv.tls_certfile is required when TLS is enabled",
       kv_tls and is_nil(get(config, "server.kv.tls_certfile"))
     )
-    |> maybe("server.kv.tls_keyfile is required when TLS is enabled",
+    |> maybe(
+      "server.kv.tls_keyfile is required when TLS is enabled",
       kv_tls and is_nil(get(config, "server.kv.tls_keyfile"))
     )
     |> maybe("#{url_var} is not set", is_nil(Map.get(env, url_var)))
@@ -400,6 +404,7 @@ defmodule CouchCorner.Core.Config do
 
   defp coerce("true"), do: true
   defp coerce("false"), do: false
+
   defp coerce(value) do
     case Integer.parse(value) do
       {int, ""} -> int
@@ -419,9 +424,9 @@ defmodule CouchCorner.Core.Config do
 
   defp read_yaml(path) do
     case :yamerl_constr.file(String.to_charlist(path),
-                            str_node_as_binary: true,
-                            map_node_format: :map
-                          ) do
+           str_node_as_binary: true,
+           map_node_format: :map
+         ) do
       [document | _] -> {:ok, normalise_yaml(document)}
       [] -> {:ok, %{}}
     end

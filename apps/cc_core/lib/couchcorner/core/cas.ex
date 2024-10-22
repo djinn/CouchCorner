@@ -55,5 +55,4 @@ defmodule CouchCorner.Core.CAS do
   @doc "True when the CAS is a valid token."
   @spec valid?(term()) :: boolean()
   def valid?(cas), do: is_integer(cas) and cas >= 0 and cas <= @max_cas
-
 end

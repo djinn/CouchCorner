@@ -7,7 +7,6 @@ defmodule CouchCorner.Core.Document do
   `cas` is an unsigned 64-bit integer; it is never rendered as a signed integer on the wire.
   """
 
-  @enforce_keys [:collection_id, :key, :value, :cas]
   defstruct collection_id: nil,
             key: nil,
             value: nil,
