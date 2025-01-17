@@ -47,6 +47,7 @@ defmodule CouchCorner.Core.Error do
     busy: {5000, :ebusy, 429, :transient, true, "Server busy"},
     temp_failure: {5000, :tmpfail, 503, :transient, true, "Temporary failure"},
     auth_failure: {13014, :auth_error, 401, :security, false, "Authentication failure"},
+    user_not_found: {13014, :auth_error, 404, :not_found, false, "User not found"},
     auth_required: {13014, :auth_error, 401, :security, false, "Authentication required"},
     forbidden: {13000, :eaccess, 403, :security, false, "Forbidden"},
     no_bucket: {12003, :no_bucket, 404, :not_found, false, "Bucket not found"},

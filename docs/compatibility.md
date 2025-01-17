@@ -42,6 +42,19 @@ passing.
 | C5 | Online migration and HA qualification | open |
 | C6 | Transactions and replication compatibility | not implemented |
 
+## Authentication
+
+| Mechanism | State | Notes |
+| --- | --- | --- |
+| PLAIN | implemented | advertised and accepted only on TLS listeners |
+| SCRAM-SHA-256 | implemented | checked against the RFC 7677 test vector |
+| SCRAM-SHA-512 | implemented | same state machine, SHA-512 hash |
+| Client certificates | not implemented | P1 per specification §16.1 |
+| LDAP / external IdP | excluded from this profile | P2, attaches at the user-store boundary |
+
+Mechanisms are advertised only when fully implemented. An unknown user and a wrong password
+produce the same failure and the same cost (ADR 0009).
+
 ## Interfaces
 
 | Port | Interface | State |

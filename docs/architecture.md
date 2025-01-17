@@ -28,7 +28,9 @@ committed by PostgreSQL.
    node: serving without storage would produce false acknowledgements.
 3. `CouchCorner.Topology.Supervisor` - manifest and cluster-config caches (ETS), plus the
    revision registry.
-4. `CouchCorner.Auth.Supervisor` - user cache and rate limiter table.
+4. `CouchCorner.Auth.Supervisor` - the authentication rate limiter table. There is no
+   credential cache: verifiers are read per authentication, so a rotated password takes effect
+   on the next connection (ADR 0009).
 5. `CouchCorner.Consistency.Supervisor` - mutation sequence cache and durability profile.
 6. `CouchCorner.Protocol.Supervisor` - Ranch listeners for KV (TLS and plaintext) and the
    `ConnectionSupervisor` (`:ranch_conns_sup`) that owns session processes.

@@ -13,6 +13,13 @@ config :cc_storage,
     migration: CouchCorner.Core.Config.env_int("CC_POOL_MIGRATION", 8)
   }
 
+config :cc_auth,
+  password_iterations: CouchCorner.Core.Config.env_int("CC_AUTH_PASSWORD_ITERATIONS", 210_000),
+  auth_attempts_per_window: CouchCorner.Core.Config.env_int("CC_AUTH_ATTEMPTS_PER_WINDOW", 60),
+  auth_window_ms: CouchCorner.Core.Config.env_int("CC_AUTH_WINDOW_MS", 60_000),
+  # Never enable this outside local development; production_errors/2 rejects it.
+  allow_insecure_plain: CouchCorner.Core.Config.env_bool("CC_AUTH_ALLOW_INSECURE_PLAIN", false)
+
 config :cc_protocol,
   kv_port: CouchCorner.Core.Config.env_int("CC_KV_PORT", 11_207),
   kv_plaintext_port: CouchCorner.Core.Config.env_int("CC_KV_PLAINTEXT_PORT", 11_210),

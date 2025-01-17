@@ -14,11 +14,16 @@ case CouchCorner.Storage.Schema.migrate!(url: url) do
     end
 end
 
-children =
-  CouchCorner.Storage.Pools.child_specs(
-    url: url,
-    sizes: %{kv: 6, query: 2, admin: 2, migration: 2}
-  )
+unless CouchCorner.Storage.Pools.up?(:kv) do
+  children =
+    CouchCorner.Storage.Pools.child_specs(
+      url: url,
+      sizes: %{kv: 6, query: 2, admin: 2, migration: 2}
+    )
 
-{:ok, _} = Supervisor.start_link(children, strategy: :one_for_one)
-{:ok, _} = CouchCorner.Storage.CASAllocator.start_link(block_size: 100)
+  {:ok, _} = Supervisor.start_link(children, strategy: :one_for_one)
+end
+
+unless Process.whereis(CouchCorner.Storage.CASAllocator) do
+  {:ok, _} = CouchCorner.Storage.CASAllocator.start_link(block_size: 100)
+end

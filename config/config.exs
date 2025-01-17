@@ -18,6 +18,13 @@ config :cc_protocol,
   max_frame_bytes: 33_554_432,
   max_inflight_per_connection: 128
 
+config :cc_auth,
+  # PBKDF2 cost for PLAIN verifiers. SCRAM iteration counts are stored per verifier.
+  password_iterations: 210_000,
+  auth_attempts_per_window: 60,
+  auth_window_ms: 60_000,
+  allow_insecure_plain: false
+
 config :cc_sqlpp,
   max_concurrent_queries: 64,
   default_timeout_ms: 75_000,
