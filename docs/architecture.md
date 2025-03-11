@@ -44,6 +44,10 @@ committed by PostgreSQL.
 Nothing in the tree owns durable state. Restarting any process, or the whole gateway, loses
 only caches; PostgreSQL remains authoritative.
 
+Statements inside a transaction use the transaction's connection, never `Pools.query/4`. The
+latter checks out a second connection from the same bounded pool, which is invisible in
+sequential tests and deadlocks under concurrent writers.
+
 ## Request paths
 
 ### KV

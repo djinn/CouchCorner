@@ -47,10 +47,10 @@ defmodule CouchCorner.Storage.Documents do
     payload = payload!(ns, key, value, opts)
     cas = CASAllocator.next()
 
-    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn _conn ->
+    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn conn ->
       result =
-        Pools.query!(
-          pool(opts),
+        Postgrex.query!(
+          conn,
           """
           WITH existing AS (
               SELECT expires_at FROM cc_data.documents
@@ -108,10 +108,10 @@ defmodule CouchCorner.Storage.Documents do
     payload = payload!(ns, key, value, opts)
     cas = CASAllocator.next()
 
-    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn _conn ->
+    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn conn ->
       %Postgrex.Result{rows: [_]} =
-        Pools.query!(
-          pool(opts),
+        Postgrex.query!(
+          conn,
           """
           INSERT INTO cc_data.documents AS d
               (collection_id, document_key, vbucket, body_raw, body_json,
@@ -154,10 +154,10 @@ defmodule CouchCorner.Storage.Documents do
     expected = Keyword.get(opts, :cas, 0)
     cas = CASAllocator.next()
 
-    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn _conn ->
+    write(ns, key, payload.vbucket, :u, payload.expires_at, opts, fn conn ->
       result =
-        Pools.query!(
-          pool(opts),
+        Postgrex.query!(
+          conn,
           """
           UPDATE cc_data.documents
           SET body_raw = $3, body_json = $4, datatype = $5, flags = $6,
@@ -184,9 +184,94 @@ defmodule CouchCorner.Storage.Documents do
 
       case result.rows do
         [[_]] -> {:ok, cas}
-        [] -> {:error, classify(ns, key, expected, opts)}
+        [] -> {:error, classify(conn, ns, key, expected)}
       end
     end)
+  end
+
+  @doc """
+  Concatenate to an existing document (`APPEND`/`PREPEND`).
+
+  The operation is on raw bytes, as the reference defines it: the result is not re-parsed as
+  JSON, the datatype becomes raw and `body_json` is cleared. Flags and expiry are preserved; CAS
+  and the vBucket sequence advance like any other mutation.
+
+  A missing — or physically present but expired — document is `KEY_ENOENT`. A result that would
+  exceed the value limit is `VALUE_TOO_LARGE`, decided in the same statement as the write.
+  """
+  @spec concat(Namespace.t(), binary(), binary(), :append | :prepend, keyword()) ::
+          {:ok, mutation()} | {:error, Error.t()}
+  def concat(ns, key, value, direction, opts \\ []) when direction in [:append, :prepend] do
+    cond do
+      byte_size(value) > @max_document_bytes ->
+        {:error, Error.new(:value_too_large)}
+
+      true ->
+        cas = CASAllocator.next()
+        vbucket = VBucket.vbucket(key)
+
+        expression =
+          case direction do
+            :append -> "body_raw || $3"
+            :prepend -> "$3 || body_raw"
+          end
+
+        write(ns, key, vbucket, :u, :keep, opts, fn conn ->
+          statement = """
+          UPDATE cc_data.documents
+          SET body_raw = #{expression},
+              body_json = NULL,
+              datatype = 0,
+              cas = $4::numeric,
+              updated_at = clock_timestamp()
+          WHERE collection_id = $1 AND document_key = $2
+            AND (expires_at IS NULL OR expires_at > clock_timestamp())
+            AND octet_length(body_raw) + $5 <= #{@max_document_bytes}
+          RETURNING expires_at
+          """
+
+          case Postgrex.query(conn, statement, [
+                 ns.collection_id,
+                 key,
+                 value,
+                 cas,
+                 byte_size(value)
+               ]) do
+            {:ok, %Postgrex.Result{rows: [[expires_at]]}} ->
+              {:ok, cas, expires_at}
+
+            {:ok, %Postgrex.Result{rows: []}} ->
+              {:error, classify_concat(conn, ns, key, value)}
+
+            {:error, error} ->
+              {:error, error}
+          end
+        end)
+    end
+  end
+
+  defp classify_concat(conn, ns, key, value) do
+    case Postgrex.query(
+           conn,
+           """
+           SELECT octet_length(body_raw)
+           FROM cc_data.documents
+           WHERE collection_id = $1 AND document_key = $2
+             AND (expires_at IS NULL OR expires_at > clock_timestamp())
+           """,
+           [ns.collection_id, key]
+         ) do
+      {:ok, %Postgrex.Result{rows: []}} ->
+        Error.new(:key_not_found)
+
+      {:ok, %Postgrex.Result{rows: [[size]]}} ->
+        if size + byte_size(value) > @max_document_bytes,
+          do: Error.new(:value_too_large),
+          else: Error.new(:key_not_found)
+
+      {:error, error} ->
+        error
+    end
   end
 
   @doc "Delete a document, optionally conditioned on CAS."
@@ -197,10 +282,10 @@ defmodule CouchCorner.Storage.Documents do
     cas = CASAllocator.next()
     vbucket = VBucket.vbucket(key)
 
-    write(ns, key, vbucket, :d, nil, opts, fn _conn ->
+    write(ns, key, vbucket, :d, nil, opts, fn conn ->
       result =
-        Pools.query!(
-          pool(opts),
+        Postgrex.query!(
+          conn,
           """
           DELETE FROM cc_data.documents
           WHERE collection_id = $1 AND document_key = $2
@@ -213,7 +298,7 @@ defmodule CouchCorner.Storage.Documents do
 
       case result.rows do
         [[_]] -> {:ok, cas}
-        [] -> {:error, classify(ns, key, expected, opts)}
+        [] -> {:error, classify(conn, ns, key, expected)}
       end
     end)
   end
@@ -226,10 +311,10 @@ defmodule CouchCorner.Storage.Documents do
     cas = CASAllocator.next()
     vbucket = VBucket.vbucket(key)
 
-    write(ns, key, vbucket, :u, expires_at, opts, fn _conn ->
+    write(ns, key, vbucket, :u, expires_at, opts, fn conn ->
       result =
-        Pools.query!(
-          pool(opts),
+        Postgrex.query!(
+          conn,
           """
           UPDATE cc_data.documents
           SET expires_at = $3, cas = $4::numeric, updated_at = clock_timestamp()
@@ -258,8 +343,8 @@ defmodule CouchCorner.Storage.Documents do
 
     Pools.transaction(pool, fn conn ->
       result =
-        Pools.query!(
-          pool,
+        Postgrex.query!(
+          conn,
           """
           UPDATE cc_data.documents
           SET expires_at = $3, cas = $4::numeric, updated_at = clock_timestamp()
@@ -272,8 +357,8 @@ defmodule CouchCorner.Storage.Documents do
 
       case result.rows do
         [row] ->
-          seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-          journal!(pool, ns, key, vbucket, :u, cas, seq, expires_at)
+          seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+          journal!(conn, ns, key, vbucket, :u, cas, seq, expires_at)
           {:ok, row_to_document(row), mutation(ns, cas, seq, vbucket)}
 
         [] ->
@@ -302,15 +387,17 @@ defmodule CouchCorner.Storage.Documents do
     pool = pool(opts)
 
     Pools.transaction(pool, fn conn ->
-      case lock_row(ns, key, opts) do
+      lock_key!(conn, ns, key)
+
+      case lock_row(conn, ns, key) do
         {:ok, row} ->
           case Counter.decode(row.body_raw) do
             {:ok, current} ->
               value = Counter.apply_delta(current, delta)
               raw = Counter.encode(value)
 
-              Pools.query!(
-                pool,
+              Postgrex.query!(
+                conn,
                 """
                 UPDATE cc_data.documents
                 SET body_raw = $3, body_json = NULL, datatype = 0, flags = 0,
@@ -320,8 +407,8 @@ defmodule CouchCorner.Storage.Documents do
                 [ns.collection_id, key, raw, cas]
               )
 
-              seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-              journal!(pool, ns, key, vbucket, :u, cas, seq, row.expires_at)
+              seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+              journal!(conn, ns, key, vbucket, :u, cas, seq, row.expires_at)
               {:ok, %{value: value, mutation: mutation(ns, cas, seq, vbucket)}}
 
             {:error, _} ->
@@ -331,8 +418,8 @@ defmodule CouchCorner.Storage.Documents do
         :missing ->
           raw = Counter.encode(initial)
 
-          Pools.query!(
-            pool,
+          Postgrex.query!(
+            conn,
             """
             INSERT INTO cc_data.documents AS d
                 (collection_id, document_key, vbucket, body_raw, body_json,
@@ -348,8 +435,8 @@ defmodule CouchCorner.Storage.Documents do
             [ns.collection_id, key, vbucket, raw, cas, expires_at]
           )
 
-          seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-          journal!(pool, ns, key, vbucket, :u, cas, seq, expires_at)
+          seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+          journal!(conn, ns, key, vbucket, :u, cas, seq, expires_at)
           {:ok, %{value: initial, mutation: mutation(ns, cas, seq, vbucket)}}
 
         {:error, error} ->
@@ -378,25 +465,27 @@ defmodule CouchCorner.Storage.Documents do
     vbucket = VBucket.vbucket(key)
 
     Pools.transaction(pool, fn conn ->
-      case lock_row(ns, key, opts) do
+      lock_key!(conn, ns, key)
+
+      case lock_row(conn, ns, key) do
         {:ok, row} ->
           case fun.(row_to_document(row)) do
             {:ok, nil, _update_opts} ->
-              Pools.query!(
-                pool,
+              Postgrex.query!(
+                conn,
                 "DELETE FROM cc_data.documents WHERE collection_id = $1 AND document_key = $2",
                 [ns.collection_id, key]
               )
 
-              seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-              journal!(pool, ns, key, vbucket, :d, cas, seq, nil)
+              seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+              journal!(conn, ns, key, vbucket, :d, cas, seq, nil)
               {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: nil}}
 
             {:ok, new_raw, update_opts} when is_binary(new_raw) ->
               payload = payload!(ns, key, new_raw, Keyword.merge([expiry: 0], update_opts))
 
-              Pools.query!(
-                pool,
+              Postgrex.query!(
+                conn,
                 """
                 UPDATE cc_data.documents
                 SET body_raw = $3, body_json = $4, datatype = $5, flags = $6,
@@ -417,8 +506,8 @@ defmodule CouchCorner.Storage.Documents do
                 ]
               )
 
-              seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-              journal!(pool, ns, key, vbucket, :u, cas, seq, payload.expires_at)
+              seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+              journal!(conn, ns, key, vbucket, :u, cas, seq, payload.expires_at)
               {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: new_raw}}
 
             {:error, %Error{} = error} ->
@@ -433,8 +522,8 @@ defmodule CouchCorner.Storage.Documents do
             {:ok, new_raw, update_opts} when is_binary(new_raw) ->
               payload = payload!(ns, key, new_raw, Keyword.merge([expiry: 0], update_opts))
 
-              Pools.query!(
-                pool,
+              Postgrex.query!(
+                conn,
                 """
                 INSERT INTO cc_data.documents
                     (collection_id, document_key, vbucket, body_raw, body_json,
@@ -455,8 +544,8 @@ defmodule CouchCorner.Storage.Documents do
                 ]
               )
 
-              seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
-              journal!(pool, ns, key, vbucket, :u, cas, seq, payload.expires_at)
+              seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+              journal!(conn, ns, key, vbucket, :u, cas, seq, payload.expires_at)
               {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: new_raw}}
 
             {:error, %Error{} = error} ->
@@ -540,9 +629,14 @@ defmodule CouchCorner.Storage.Documents do
     Pools.transaction(pool, fn conn ->
       case fun.(conn) do
         {:ok, cas} ->
-          seq = Sequencer.next!(pool, ns.bucket_id, vbucket)
+          seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
           expires_at = if operation == :d, do: nil, else: expires_at
-          journal!(pool, ns, key, vbucket, operation, cas, seq, expires_at)
+          journal!(conn, ns, key, vbucket, operation, cas, seq, expires_at)
+          {:ok, mutation(ns, cas, seq, vbucket)}
+
+        {:ok, cas, actual_expires_at} ->
+          seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
+          journal!(conn, ns, key, vbucket, operation, cas, seq, actual_expires_at)
           {:ok, mutation(ns, cas, seq, vbucket)}
 
         {:error, %Error{} = error} ->
@@ -551,9 +645,9 @@ defmodule CouchCorner.Storage.Documents do
     end)
   end
 
-  defp journal!(pool, ns, key, vbucket, operation, cas, seq, expires_at) do
-    Pools.query!(
-      pool,
+  defp journal!(conn, ns, key, vbucket, operation, cas, seq, expires_at) do
+    Postgrex.query!(
+      conn,
       """
       INSERT INTO cc_data.mutations
           (bucket_id, vbucket, seqno, collection_id, document_key, operation, cas, expires_at)
@@ -584,9 +678,22 @@ defmodule CouchCorner.Storage.Documents do
     }
   end
 
-  defp lock_row(ns, key, opts) do
-    case Pools.query(
-           pool(opts),
+  # A row lock only protects a row that exists. For read-modify-write operations on an absent
+  # key, two transactions can both see "missing" and both insert. A transaction-scoped advisory
+  # lock keyed by (collection, key) serialises that window; the row lock then covers the rest.
+  defp lock_key!(conn, ns, key) do
+    Postgrex.query!(
+      conn,
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))",
+      [key, ns.collection_id]
+    )
+
+    :ok
+  end
+
+  defp lock_row(conn, ns, key) do
+    case Postgrex.query(
+           conn,
            """
            SELECT body_raw, body_json, cas::text, flags, datatype, expires_at, vbucket
            FROM cc_data.documents
@@ -646,9 +753,9 @@ defmodule CouchCorner.Storage.Documents do
     """
   end
 
-  defp classify(ns, key, expected, opts) do
-    case Pools.query(
-           pool(opts),
+  defp classify(conn, ns, key, expected) do
+    case Postgrex.query(
+           conn,
            """
            SELECT cas::text,
                   (expires_at IS NOT NULL AND expires_at <= clock_timestamp()) AS expired

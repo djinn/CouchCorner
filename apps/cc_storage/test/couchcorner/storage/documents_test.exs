@@ -156,6 +156,38 @@ defmodule CouchCorner.Storage.DocumentsTest do
     assert TestSupport.last_mutation("dead").operation == "e"
   end
 
+  test "append and prepend concatenate raw bytes and preserve flags and expiry", %{ns: ns} do
+    {:ok, _} = Documents.upsert(ns, "log", "start", flags: 7, expiry: 3600)
+    {:ok, before} = Documents.get(ns, "log")
+
+    assert {:ok, _} = Documents.concat(ns, "log", "-end", :append)
+    assert {:ok, doc} = Documents.get(ns, "log")
+    assert doc.value == "start-end"
+    assert doc.flags == 7
+    assert doc.datatype == 0
+    assert doc.expires_at == before.expires_at
+    assert doc.cas > before.cas
+
+    assert {:ok, _} = Documents.concat(ns, "log", ">>", :prepend)
+    assert {:ok, %{value: ">>start-end"}} = Documents.get(ns, "log")
+
+    assert TestSupport.last_mutation("log").operation == "u"
+  end
+
+  test "append to a missing or expired document is key_not_found", %{ns: ns} do
+    assert {:error, %{kind: :key_not_found}} = Documents.concat(ns, "absent", "x", :append)
+
+    {:ok, _} = Documents.upsert(ns, "gone", "x", expiry: 1)
+
+    CouchCorner.Storage.Pools.query!(
+      :admin,
+      "UPDATE cc_data.documents SET expires_at = clock_timestamp() - interval '1 second' WHERE document_key = $1",
+      ["gone"]
+    )
+
+    assert {:error, %{kind: :key_not_found}} = Documents.concat(ns, "gone", "x", :append)
+  end
+
   test "collection purge deletes in batches and leaves other collections alone", %{ns: ns} do
     other = TestSupport.bucket!("purge-other")
 

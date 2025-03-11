@@ -32,7 +32,22 @@ Measured cost: roughly 1.6x storage for JSON documents. The trade-off is recorde
 key length. Assuming the standard layout silently corrupts every flexible request. The decoder
 validates the negotiated framing before interpreting any other field.
 
-**L6 - KV.** Insert over an expired-but-present document was the first genuinely hard case.
+**L6 - KV.** Two lessons from this layer are recorded because both were silent under a
+single-threaded test suite.
+
+The first is that a statement inside a transaction must use the transaction's connection.
+`Pools.query/4` checks out a *second* connection; a read-modify-write path that did this held one
+connection while waiting for another from the same pool. It passed every sequential test and
+deadlocked at eight concurrent writers. Every transaction body in `cc_storage` now uses the
+connection it was given, and `Sequencer.next!/3` documents that a connection is not a pool name.
+
+The second concerns counters. A row lock protects a row that exists; two transactions that both
+see "missing" can both insert. Counter creation is now serialised by a transaction-scoped
+advisory lock keyed by `(collection, key)`, and the concurrency test primes the counter and then
+runs 25 simultaneous increments. Creating a counter stores `initial` and does **not** apply the
+delta, which is reference behaviour and is now asserted explicitly rather than inferred.
+
+Insert over an expired-but-present document was the first genuinely hard case.
 Deleted rows and expired rows look identical to a naive "row exists" check. Insert now
 classifies inside one statement: `ON CONFLICT DO NOTHING`, then a conditional takeover of the
 expired row, then a single classification query that distinguishes present, expired and

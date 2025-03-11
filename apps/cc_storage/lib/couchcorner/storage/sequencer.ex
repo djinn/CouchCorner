@@ -17,12 +17,16 @@ defmodule CouchCorner.Storage.Sequencer do
   @doc """
   Allocate the next sequence number for `(bucket_id, vbucket)`. Must be called inside a
   transaction; the row lock is released at commit or rollback, together with the mutation.
+
+  `conn` is either a checked-out `Postgrex` connection or a pool name. Callers inside a
+  transaction **must** pass the connection: checking out a second connection from the same pool
+  while holding one is how a pool deadlocks under load.
   """
-  @spec next!(atom(), integer(), 0..1023) :: allocation()
-  def next!(pool, bucket_id, vbucket) do
+  @spec next!(Postgrex.conn() | atom(), integer(), 0..1023) :: allocation()
+  def next!(conn, bucket_id, vbucket) do
     %Postgrex.Result{rows: [[seqno, uuid]]} =
-      Pools.query!(
-        pool,
+      Postgrex.query!(
+        conn,
         """
         INSERT INTO cc_system.mutation_sequences (bucket_id, vbucket, last_seqno, vbucket_uuid)
         VALUES ($1, $2, 1, floor(random() * 9223372036854775806)::bigint + 1)

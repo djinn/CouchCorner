@@ -18,7 +18,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "scope and collection creation allocate distinct protocol ids and bump the manifest" do
-    bucket = "catalog-#{System.unique_integer([:positive])}"
+    bucket = unique_name("catalog")
     assert {:ok, _} = Catalog.create_bucket(bucket, pool: :admin)
 
     assert {:ok, %{id: scope_id, protocol_uid: scope_uid}} =
@@ -41,7 +41,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "duplicate scope and collection creation is a conflict, not a silent success" do
-    bucket = "dupes-#{System.unique_integer([:positive])}"
+    bucket = unique_name("dupes")
     {:ok, _} = Catalog.create_bucket(bucket, pool: :admin)
     {:ok, _} = Catalog.create_scope(bucket, "s", :admin)
     assert {:error, %{kind: :conflict}} = Catalog.create_scope(bucket, "s", :admin)
@@ -51,7 +51,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "collections cannot be created in a missing scope" do
-    bucket = "missing-#{System.unique_integer([:positive])}"
+    bucket = unique_name("missing")
     {:ok, _} = Catalog.create_bucket(bucket, pool: :admin)
 
     assert {:error, %{kind: :keyspace_not_found}} =
@@ -59,7 +59,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "the database rejects a collection attached to a foreign bucket" do
-    bucket = "trigger-#{System.unique_integer([:positive])}"
+    bucket = unique_name("trigger")
     {:ok, b1} = Catalog.create_bucket(bucket, pool: :admin)
 
     assert_raise RuntimeError, ~r/does not match scope bucket/, fn ->
@@ -75,7 +75,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "deleting a non-empty scope is refused" do
-    bucket = "scope-del-#{System.unique_integer([:positive])}"
+    bucket = unique_name("scope-del")
     {:ok, _} = Catalog.create_bucket(bucket, pool: :admin)
     {:ok, _} = Catalog.create_scope(bucket, "s", :admin)
     {:ok, _} = Catalog.create_collection(bucket, "s", "c", pool: :admin)
@@ -86,7 +86,7 @@ defmodule CouchCorner.Storage.CatalogTest do
   end
 
   test "collection ids resolve back to a namespace" do
-    bucket = "uid-#{System.unique_integer([:positive])}"
+    bucket = unique_name("uid")
     {:ok, _} = Catalog.create_bucket(bucket, pool: :admin)
     {:ok, _} = Catalog.create_scope(bucket, "s", :admin)
     {:ok, %{protocol_uid: uid}} = Catalog.create_collection(bucket, "s", "c", pool: :admin)
@@ -95,4 +95,8 @@ defmodule CouchCorner.Storage.CatalogTest do
     assert {ns.bucket, ns.scope, ns.collection} == {bucket, "s", "c"}
     assert {:error, %{kind: :unknown_collection}} = Catalog.collection_by_uid(bucket, 99_999)
   end
+
+  # Buckets outlive the test run, so names must be unique across runs, not just within a VM.
+  defp unique_name(prefix),
+    do: "#{prefix}-#{Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)}"
 end

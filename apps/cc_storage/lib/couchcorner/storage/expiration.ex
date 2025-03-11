@@ -18,10 +18,10 @@ defmodule CouchCorner.Storage.Expiration do
   """
   @spec sweep(pos_integer(), atom()) :: non_neg_integer()
   def sweep(limit, pool \\ :kv) when is_integer(limit) and limit > 0 do
-    Pools.transaction(pool, fn _conn ->
+    Pools.transaction(pool, fn conn ->
       rows =
-        Pools.query!(
-          pool,
+        Postgrex.query!(
+          conn,
           """
           SELECT d.collection_id, d.document_key, c.bucket_id, d.vbucket, d.cas::text
           FROM cc_data.documents d
@@ -35,18 +35,18 @@ defmodule CouchCorner.Storage.Expiration do
         ).rows
 
       Enum.each(rows, fn [collection_id, key, bucket_id, vbucket, cas] ->
-        seq = Sequencer.next!(pool, bucket_id, vbucket)
+        seq = Sequencer.next!(conn, bucket_id, vbucket)
 
         # Delete by key, not by ctid: ctid is only unique within a partition, and this table has
         # sixteen of them.
-        Pools.query!(
-          pool,
+        Postgrex.query!(
+          conn,
           "DELETE FROM cc_data.documents WHERE collection_id = $1 AND document_key = $2",
           [collection_id, key]
         )
 
-        Pools.query!(
-          pool,
+        Postgrex.query!(
+          conn,
           """
           INSERT INTO cc_data.mutations
               (bucket_id, vbucket, seqno, collection_id, document_key, operation, cas, expires_at)
