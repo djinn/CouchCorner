@@ -28,6 +28,8 @@ defmodule CcProtocol.MixProject do
       {:cc_core, in_umbrella: true},
       {:cc_storage, in_umbrella: true},
       {:cc_topology, in_umbrella: true},
+      {:cc_auth, in_umbrella: true},
+      {:cc_kv, in_umbrella: true},
       {:jason, "~> 1.4"},
       {:ranch, "~> 2.1"},
       {:telemetry, "~> 1.2"},

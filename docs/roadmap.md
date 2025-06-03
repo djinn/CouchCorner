@@ -12,7 +12,7 @@ by an executable test, not by code review alone. This file records the order and
 | L4 | `cc_protocol` codec | Property tests: round-trip, fragmentation, pipeline, malformed frames | 2024-12 |
 | L5 | `cc_auth` | SCRAM-256/512 exchange verified against RFC vectors; RBAC denies cross-namespace | 2025-01 |
 | L6 | `cc_kv` | CAS race, expiry-over-insert, counters under concurrency | 2025-03 |
-| L7 | `cc_protocol` sessions | Official SDK bootstrap and CRUD through a real socket | 2025-06 |
+| L7 | `cc_protocol` sessions | Socket-level HELLO/SASL/CRUD with standard and flexible framing; official SDK bootstrap still needs the management config endpoint | 2025-06 (partial) |
 | L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2026-03 |
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2026-05 |
 | L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2026-09 |
@@ -31,6 +31,21 @@ Measured cost: roughly 1.6x storage for JSON documents. The trade-off is recorde
 `0x08` and `0x18` the second byte pair is `framing extras length | key length`, not a 16-bit
 key length. Assuming the standard layout silently corrupts every flexible request. The decoder
 validates the negotiated framing before interpreting any other field.
+
+**L7 - Sessions.** Three wire details are easy to get wrong and are now covered by an
+independent test client that does not share the server's encoder:
+
+* `SET`/`ADD`/`REPLACE` accept an empty extras block as `flags = 0, expiry = 0`. SDKs send eight
+  bytes, but rejecting the empty form turns a legal request into `EINVAL`.
+* `GETK` echoes the document key, not the collection-id-prefixed key that arrived on the wire.
+  The ULEB128 prefix is transport encoding, not part of the key.
+* Durability framing extras decode to a level *name*; `cc_kv` resolves numeric levels. The two
+  representations meet in one small mapping in the session rather than leaking atoms into the
+  storage contract.
+
+The official Python SDK could not complete bootstrap yet: it discovers the cluster through the
+management HTTP endpoint (`:8091`), which belongs to `cc_management`. The session layer is
+complete enough that the remaining work is the config endpoint, not the KV protocol.
 
 **L6 - KV.** Two lessons from this layer are recorded because both were silent under a
 single-threaded test suite.

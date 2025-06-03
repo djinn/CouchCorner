@@ -20,6 +20,8 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | --- | --- | --- |
 | Binary protocol (standard + flexible framing) | Implemented | `apps/cc_protocol/test`, conformance `protocol/` |
 | Authentication: SCRAM-SHA-256/512, PLAIN over TLS, namespace-aware RBAC | Implemented | `apps/cc_auth/test` |
+| KV listener and session: HELLO, SASL, bucket select, CRUD, counters, collections | Implemented | `apps/cc_protocol/test` (socket-level) |
+| Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
 | KV: get, insert, upsert, replace, remove, touch, counters | Implemented | conformance `kv/`, `counters/` |
 | CAS, expiration, collections manifest | Implemented | conformance `cas/`, `expiration/` |
 | Subdocument single and multi-path | Implemented | conformance `subdocument/` |

@@ -60,10 +60,13 @@ defmodule CouchCorner.Auth.Sasl do
   end
 
   @doc """
-  Continue a conversation. Returns a challenge, the authenticated user, or an error.
+  Finish a conversation. Returns the authenticated user or an error.
+
+  SCRAM needs exactly one client-final message after the challenge; future mechanisms that need
+  more steps would widen this return type, and the session would handle it. Today a `continue`
+  here would be a protocol bug, so it is not part of the contract.
   """
-  @spec step(t(), binary(), keyword()) ::
-          {:continue, t(), binary()} | {:ok, User.t()} | {:error, Error.t()}
+  @spec step(t(), binary(), keyword()) :: {:ok, User.t()} | {:error, Error.t()}
   def step(state, response, opts \\ [])
 
   def step(%__MODULE__{mechanism: :plain}, _response, _opts) do
