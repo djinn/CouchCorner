@@ -1,0 +1,42 @@
+id: CC-PROTO-PIPELINE-0001
+component: cc_protocol
+feature: pipelining_and_quiet_operations
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C1
+  reference_version: "7.6"
+
+setup: {}
+
+steps:
+  # Quiet requests that succeed produce no response at all. A quiet GET that misses must produce
+  # an error, in order, before the terminating NOOP. The response sequence is the assertion: one
+  # missing GET plus the NOOP, and nothing for the successful SET or GET.
+  - operation: pipeline
+    requests:
+      - operation: set
+        key: pipeline-1
+        value: {n: 1}
+        quiet: true
+      - operation: get
+        key: pipeline-1
+        quiet: true
+      - operation: get
+        key: pipeline-missing
+        quiet: true
+    expect_opcode_sequence: [getq, noop]
+    expect_status_sequence: [KEY_ENOENT, SUCCESS]
+
+  - operation: get
+    key: pipeline-1
+    expect: {n: 1}
+
+  - operation: remove
+    key: pipeline-1
+
+invariants: []

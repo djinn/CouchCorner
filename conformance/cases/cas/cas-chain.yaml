@@ -1,0 +1,52 @@
+id: CC-CAS-0003
+component: cc_kv
+feature: sequential_cas_chain
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: chain
+    value: {n: 0}
+    capture:
+      cas: c0
+
+  - operation: replace
+    key: chain
+    cas: "${c0}"
+    value: {n: 1}
+    capture:
+      cas: c1
+
+  - operation: replace
+    key: chain
+    cas: "${c1}"
+    value: {n: 2}
+    capture:
+      cas: c2
+
+  - operation: replace
+    key: chain
+    cas: "${c2}"
+    value: {n: 3}
+
+  - operation: get
+    key: chain
+    expect: {n: 3}
+
+  - operation: remove
+    key: chain
+
+invariants:
+  - successful_mutation_changes_cas
+  - cas_values_are_unique

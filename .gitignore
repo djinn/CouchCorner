@@ -30,3 +30,5 @@ erl_crash.dump
 __pycache__/
 *.pyc
 /benchmarks/.venv/
+/conformance/reports/
+/conformance/.pytest_cache/

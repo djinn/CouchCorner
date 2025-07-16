@@ -108,8 +108,8 @@ defmodule CouchCorner.Storage.Catalog do
 
     Pools.transaction(pool, fn conn ->
       bucket =
-        case Pools.query(
-               pool,
+        case query(
+               conn,
                """
                INSERT INTO cc_catalog.buckets (name, bucket_type, max_ttl_seconds, quota_bytes)
                VALUES ($1, 'couchbase', $2, $3)
@@ -129,15 +129,15 @@ defmodule CouchCorner.Storage.Catalog do
         end
 
       {:ok, _} =
-        Pools.query(
-          pool,
+        query(
+          conn,
           "INSERT INTO cc_catalog.scopes (bucket_id, protocol_uid, name) VALUES ($1, 0, '_default')",
           [bucket.id]
         )
 
       {:ok, _} =
-        Pools.query(
-          pool,
+        query(
+          conn,
           """
           INSERT INTO cc_catalog.collections (scope_id, bucket_id, protocol_uid, name)
           SELECT id, $1, 0, '_default' FROM cc_catalog.scopes
@@ -146,7 +146,7 @@ defmodule CouchCorner.Storage.Catalog do
           [bucket.id]
         )
 
-      bump_manifest(pool, bucket.id)
+      bump_manifest!(conn, bucket.id)
       bucket
     end)
   end
@@ -166,12 +166,12 @@ defmodule CouchCorner.Storage.Catalog do
           {:ok, %{id: integer(), protocol_uid: non_neg_integer()}} | {:error, Error.t()}
   def create_scope(bucket_name, scope_name, pool \\ :admin) do
     Pools.transaction(pool, fn conn ->
-      bucket_id = lock_bucket!(conn, pool, bucket_name)
-      uid = allocate_protocol_uid!(pool, bucket_id)
+      bucket_id = lock_bucket!(conn, bucket_name)
+      uid = allocate_protocol_uid!(conn, bucket_id)
 
       result =
-        Pools.query(
-          pool,
+        query(
+          conn,
           """
           INSERT INTO cc_catalog.scopes (bucket_id, protocol_uid, name)
           VALUES ($1, $2, $3)
@@ -183,7 +183,7 @@ defmodule CouchCorner.Storage.Catalog do
 
       case result do
         {:ok, %Postgrex.Result{rows: [[id, protocol_uid]]}} ->
-          bump_manifest(pool, bucket_id)
+          bump_manifest!(conn, bucket_id)
           %{id: id, protocol_uid: protocol_uid}
 
         {:ok, %Postgrex.Result{rows: []}} ->
@@ -203,11 +203,11 @@ defmodule CouchCorner.Storage.Catalog do
     max_ttl = Keyword.get(opts, :max_ttl_seconds)
 
     Pools.transaction(pool, fn conn ->
-      bucket_id = lock_bucket!(conn, pool, bucket_name)
+      bucket_id = lock_bucket!(conn, bucket_name)
 
       scope_id =
-        case Pools.query(
-               pool,
+        case query(
+               conn,
                "SELECT id FROM cc_catalog.scopes WHERE bucket_id = $1 AND name = $2",
                [bucket_id, scope_name]
              ) do
@@ -221,11 +221,11 @@ defmodule CouchCorner.Storage.Catalog do
             Pools.rollback(conn, error)
         end
 
-      uid = allocate_protocol_uid!(pool, bucket_id)
+      uid = allocate_protocol_uid!(conn, bucket_id)
 
       result =
-        Pools.query(
-          pool,
+        query(
+          conn,
           """
           INSERT INTO cc_catalog.collections (scope_id, bucket_id, protocol_uid, name, max_ttl_seconds)
           VALUES ($1, $2, $3, $4, $5)
@@ -237,7 +237,7 @@ defmodule CouchCorner.Storage.Catalog do
 
       case result do
         {:ok, %Postgrex.Result{rows: [[id, protocol_uid]]}} ->
-          bump_manifest(pool, bucket_id)
+          bump_manifest!(conn, bucket_id)
           %{id: id, protocol_uid: protocol_uid}
 
         {:ok, %Postgrex.Result{rows: []}} ->
@@ -253,10 +253,10 @@ defmodule CouchCorner.Storage.Catalog do
   @spec delete_scope(String.t(), String.t(), atom()) :: :ok | {:error, Error.t()}
   def delete_scope(bucket_name, scope_name, pool \\ :admin) do
     Pools.transaction(pool, fn conn ->
-      bucket_id = lock_bucket!(conn, pool, bucket_name)
+      bucket_id = lock_bucket!(conn, bucket_name)
 
-      case Pools.query(
-             pool,
+      case query(
+             conn,
              """
              DELETE FROM cc_catalog.scopes s
              WHERE s.bucket_id = $1 AND s.name = $2
@@ -266,7 +266,7 @@ defmodule CouchCorner.Storage.Catalog do
              [bucket_id, scope_name]
            ) do
         {:ok, %Postgrex.Result{num_rows: 1}} ->
-          bump_manifest(pool, bucket_id)
+          bump_manifest!(conn, bucket_id)
           :ok
 
         {:ok, %Postgrex.Result{num_rows: 0}} ->
@@ -289,10 +289,10 @@ defmodule CouchCorner.Storage.Catalog do
   @spec delete_collection(String.t(), String.t(), String.t(), atom()) :: :ok | {:error, Error.t()}
   def delete_collection(bucket_name, scope_name, collection_name, pool \\ :admin) do
     Pools.transaction(pool, fn conn ->
-      bucket_id = lock_bucket!(conn, pool, bucket_name)
+      bucket_id = lock_bucket!(conn, bucket_name)
 
-      case Pools.query(
-             pool,
+      case query(
+             conn,
              """
              DELETE FROM cc_catalog.collections c
              USING cc_catalog.scopes s
@@ -303,7 +303,7 @@ defmodule CouchCorner.Storage.Catalog do
              [bucket_id, scope_name, collection_name]
            ) do
         {:ok, %Postgrex.Result{rows: [[collection_id]]}} ->
-          bump_manifest(pool, bucket_id)
+          bump_manifest!(conn, bucket_id)
           {:purged, collection_id}
 
         {:ok, %Postgrex.Result{rows: []}} ->
@@ -370,17 +370,6 @@ defmodule CouchCorner.Storage.Catalog do
     end
   end
 
-  @doc "Increment and return the bucket's manifest UID."
-  @spec bump_manifest(atom(), integer()) :: non_neg_integer()
-  def bump_manifest(pool, bucket_id) do
-    Pools.query!(
-      pool,
-      "UPDATE cc_catalog.buckets SET manifest_uid = manifest_uid + 1, updated_at = now() WHERE id = $1 RETURNING manifest_uid::text",
-      [bucket_id]
-    ).rows
-    |> then(fn [[uid]] -> Numeric.parse!(uid) end)
-  end
-
   @doc "Look up a collection by its protocol ID within a bucket (used by the KV protocol path)."
   @spec collection_by_uid(String.t(), non_neg_integer(), atom()) ::
           {:ok, Namespace.t()} | {:error, Error.t()}
@@ -429,23 +418,37 @@ defmodule CouchCorner.Storage.Catalog do
     end
   end
 
-  defp lock_bucket!(conn, pool, bucket_name) do
-    case Pools.query(pool, "SELECT id FROM cc_catalog.buckets WHERE name = $1 FOR UPDATE", [
-           bucket_name
-         ]) do
+  # Catalog writes always run inside a transaction, and a statement inside a transaction must use
+  # that transaction's connection. Going back to the pool here checks out a second connection
+  # from a bounded pool and can deadlock a small admin pool under concurrent catalog changes.
+  defp query(conn, sql, params), do: Postgrex.query(conn, sql, params)
+
+  defp query!(conn, sql, params), do: Postgrex.query!(conn, sql, params)
+
+  defp lock_bucket!(conn, bucket_name) do
+    case query(conn, "SELECT id FROM cc_catalog.buckets WHERE name = $1 FOR UPDATE", [bucket_name]) do
       {:ok, %Postgrex.Result{rows: [[id]]}} -> id
       {:ok, %Postgrex.Result{rows: []}} -> Pools.rollback(conn, Error.new(:no_bucket))
       {:error, error} -> Pools.rollback(conn, error)
     end
   end
 
-  defp allocate_protocol_uid!(pool, bucket_id) do
-    Pools.query!(
-      pool,
+  defp allocate_protocol_uid!(conn, bucket_id) do
+    query!(
+      conn,
       "UPDATE cc_catalog.buckets SET next_protocol_uid = next_protocol_uid + 1 WHERE id = $1 RETURNING next_protocol_uid - 1",
       [bucket_id]
     ).rows
     |> then(fn [[uid]] -> uid end)
+  end
+
+  defp bump_manifest!(conn, bucket_id) do
+    query!(
+      conn,
+      "UPDATE cc_catalog.buckets SET manifest_uid = manifest_uid + 1, updated_at = now() WHERE id = $1 RETURNING manifest_uid::text",
+      [bucket_id]
+    ).rows
+    |> then(fn [[uid]] -> Numeric.parse!(uid) end)
   end
 
   defp bucket_row([id, name, type, max_ttl, uid, quota, created_at]) do

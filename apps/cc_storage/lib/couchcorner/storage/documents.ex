@@ -209,6 +209,7 @@ defmodule CouchCorner.Storage.Documents do
       true ->
         cas = CASAllocator.next()
         vbucket = VBucket.vbucket(key)
+        expected_cas = Keyword.get(opts, :cas, 0)
 
         expression =
           case direction do
@@ -227,6 +228,7 @@ defmodule CouchCorner.Storage.Documents do
           WHERE collection_id = $1 AND document_key = $2
             AND (expires_at IS NULL OR expires_at > clock_timestamp())
             AND octet_length(body_raw) + $5 <= #{@max_document_bytes}
+            AND (($6::numeric = 0) OR cas = $6::numeric)
           RETURNING expires_at
           """
 
@@ -235,13 +237,14 @@ defmodule CouchCorner.Storage.Documents do
                  key,
                  value,
                  cas,
-                 byte_size(value)
+                 byte_size(value),
+                 expected_cas
                ]) do
             {:ok, %Postgrex.Result{rows: [[expires_at]]}} ->
               {:ok, cas, expires_at}
 
             {:ok, %Postgrex.Result{rows: []}} ->
-              {:error, classify_concat(conn, ns, key, value)}
+              {:error, classify_concat(conn, ns, key, value, expected_cas)}
 
             {:error, error} ->
               {:error, error}
@@ -250,7 +253,7 @@ defmodule CouchCorner.Storage.Documents do
     end
   end
 
-  defp classify_concat(conn, ns, key, value) do
+  defp classify_concat(conn, ns, key, value, expected_cas) do
     case Postgrex.query(
            conn,
            """
@@ -265,9 +268,11 @@ defmodule CouchCorner.Storage.Documents do
         Error.new(:key_not_found)
 
       {:ok, %Postgrex.Result{rows: [[size]]}} ->
-        if size + byte_size(value) > @max_document_bytes,
-          do: Error.new(:value_too_large),
-          else: Error.new(:key_not_found)
+        cond do
+          size + byte_size(value) > @max_document_bytes -> Error.new(:value_too_large)
+          expected_cas != 0 -> Error.new(:cas_mismatch)
+          true -> Error.new(:key_not_found)
+        end
 
       {:error, error} ->
         error

@@ -1,0 +1,25 @@
+id: CC-PROTO-HANDSHAKE-0001
+component: cc_protocol
+feature: hello_feature_negotiation
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C1
+  reference_version: "7.6"
+
+setup: {}
+
+steps:
+  - operation: hello
+    features: [0x01, 0x03, 0x04, 0x06, 0x07, 0x08, 0x0A, 0x0B, 0x0E, 0x11, 0x12, 0x14]
+    expect_granted: [0x01, 0x03, 0x04, 0x06, 0x07, 0x08, 0x0B, 0x11, 0x12, 0x14]
+    expect_not_granted: [0x0A, 0x0E]
+
+  - operation: noop
+    expect_status: SUCCESS
+
+invariants: []

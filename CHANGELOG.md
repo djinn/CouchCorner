@@ -8,6 +8,25 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 ## Unreleased — 1.0.0-rc1
 
 ### Added
+- `conformance`: an independently executable runner for the canonical YAML case format, a
+  differential comparator with CAS-token normalisation, per-failure reproduction artifacts, an
+  isolation check and 21 executable cases across protocol, KV, CAS, counters and expiration.
+  The oracle, comparator and corpus are covered by 25 self-tests that run before every
+  compatibility run.
+- `mix cc.seed` creates or rotates the administrative user without accepting a password on the
+  command line.
+- `scripts/kv_server.exs` starts the development KV endpoint used by the conformance suite.
+
+### Fixed
+- SCRAM authentication now returns the server-final signature (`v=...`). Without it every
+  conforming SCRAM client rejects the authentication; the Elixir test client had not verified
+  the signature, so the unit suite could not see the omission.
+- APPEND and PREPEND now enforce the CAS carried on the wire, in both the session and the
+  storage statement. A stale append returns `CAS_MISMATCH` and leaves the document unchanged.
+- Catalog writes use the transaction's connection instead of checking out a second connection
+  from the same pool, removing a deadlock path under concurrent catalog changes.
+
+### Added
 - `cc_sqlpp`: `MERGE`, `NEST`, correlated subqueries and `LET`/`LETTING` in the compiler
   (grammar and translation only; not part of the certified profile until differential evidence
   exists for each construct).

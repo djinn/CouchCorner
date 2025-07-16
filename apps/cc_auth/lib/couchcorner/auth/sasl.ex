@@ -60,13 +60,18 @@ defmodule CouchCorner.Auth.Sasl do
   end
 
   @doc """
-  Finish a conversation. Returns the authenticated user or an error.
+  Finish a conversation. Returns the authenticated user, the server-final message to send back,
+  or an error.
 
   SCRAM needs exactly one client-final message after the challenge; future mechanisms that need
   more steps would widen this return type, and the session would handle it. Today a `continue`
   here would be a protocol bug, so it is not part of the contract.
+
+  The server-final message (`v=<signature>`) is part of the mechanism: a client that does not
+  receive it cannot verify that it is talking to the real server, and SDKs reject the
+  authentication. It is therefore returned to the caller rather than swallowed here.
   """
-  @spec step(t(), binary(), keyword()) :: {:ok, User.t()} | {:error, Error.t()}
+  @spec step(t(), binary(), keyword()) :: {:ok, User.t(), binary()} | {:error, Error.t()}
   def step(state, response, opts \\ [])
 
   def step(%__MODULE__{mechanism: :plain}, _response, _opts) do
@@ -203,7 +208,7 @@ defmodule CouchCorner.Auth.Sasl do
     end
   end
 
-  defp finish(%__MODULE__{user: %User{} = user} = state, _server_final, _opts) do
+  defp finish(%__MODULE__{user: %User{} = user} = state, server_final, _opts) do
     if Scram.decoy?(state.scram) do
       Audit.log(state.username, "authenticate", "failed", "cluster", state.remote, %{
         mechanism: state.name,
@@ -219,7 +224,7 @@ defmodule CouchCorner.Auth.Sasl do
         mechanism: state.name
       })
 
-      {:ok, %{user | last_login_at: DateTime.utc_now(), failed_login_count: 0}}
+      {:ok, %{user | last_login_at: DateTime.utc_now(), failed_login_count: 0}, server_final}
     end
   end
 

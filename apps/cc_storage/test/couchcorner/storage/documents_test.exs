@@ -174,6 +174,23 @@ defmodule CouchCorner.Storage.DocumentsTest do
     assert TestSupport.last_mutation("log").operation == "u"
   end
 
+  test "append with a stale CAS is rejected and leaves the document alone", %{ns: ns} do
+    # Found by the conformance suite: APPEND/PREPEND accept a CAS on the wire, so the CAS must be
+    # enforced. Without this predicate a concurrent writer's append silently overwrites nothing
+    # but still invalidates the CAS the caller thought it held.
+    {:ok, _} = Documents.upsert(ns, "guarded", "one")
+    {:ok, before} = Documents.get(ns, "guarded")
+
+    assert {:ok, _} = Documents.concat(ns, "guarded", "-two", :append, cas: before.cas)
+
+    assert {:error, %{kind: :cas_mismatch}} =
+             Documents.concat(ns, "guarded", "-stale", :append, cas: before.cas)
+
+    assert {:ok, current} = Documents.get(ns, "guarded")
+    assert current.value == "one-two"
+    refute current.cas == before.cas
+  end
+
   test "append to a missing or expired document is key_not_found", %{ns: ns} do
     assert {:error, %{kind: :key_not_found}} = Documents.concat(ns, "absent", "x", :append)
 

@@ -18,22 +18,24 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Binary protocol (standard + flexible framing) | Implemented | `apps/cc_protocol/test`, conformance `protocol/` |
-| Authentication: SCRAM-SHA-256/512, PLAIN over TLS, namespace-aware RBAC | Implemented | `apps/cc_auth/test` |
-| KV listener and session: HELLO, SASL, bucket select, CRUD, counters, collections | Implemented | `apps/cc_protocol/test` (socket-level) |
+| Binary protocol codec: standard and flexible framing | Implemented | `apps/cc_protocol/test` (property tests) |
+| KV listener and session: HELLO, SASL, bucket select, CRUD, counters, append, collections | Implemented | `apps/cc_protocol/test` (socket-level), conformance `protocol/` |
+| Authentication: SCRAM-SHA-256/512, PLAIN over TLS; namespace-aware RBAC | Implemented | `apps/cc_auth/test`, conformance `protocol/` |
+| KV operations: get, insert, upsert, replace, remove, touch, counters, append | Implemented | `apps/cc_kv/test`, conformance `kv/`, `counters/` |
+| CAS, logical expiration, collections manifest | Implemented | conformance `cas/`, `expiration/` |
+| Durability profiles and mutation journal | Partial: profiles and journal exist; no consistency-token API yet | `apps/cc_kv/test`, `docs/decisions/0010` |
+| Conformance harness: runner, self-tested oracle, isolation check | Implemented | `conformance/tests`, `conformance/tools` |
+| Differential run against Couchbase 7.6 | Harness ready; no pinned reference in CI | `conformance/README.md`, SPECS section 30 |
 | Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
-| KV: get, insert, upsert, replace, remove, touch, counters | Implemented | conformance `kv/`, `counters/` |
-| CAS, expiration, collections manifest | Implemented | conformance `cas/`, `expiration/` |
-| Subdocument single and multi-path | Implemented | conformance `subdocument/` |
-| SQL++ lexer/parser/compiler (P0 subset) | Implemented | `apps/cc_sqlpp/test`, conformance `sqlpp/` |
-| Management API (`/pools`, buckets, manifests, RBAC) | Implemented | conformance `management/` |
-| Secondary indexes | Implemented | conformance `indexes/` |
-| Mutation tokens, durability levels | Implemented (single-node profile) | conformance `durability/` |
-| Offline migration + verification | Implemented | conformance `migration/` |
-| Assessor (static + workload qualification) | Implemented | `apps/cc_assessor/test` |
-| DCP consumer (online migration) | Beta | conformance `dcp/` |
-| SDK transactions | Not implemented | tracked, excluded from certified profile |
-| Phoenix LiveView console | Not implemented | interim Plug console in `cc_web` |
+| Subdocument single and multi-path | Not implemented | conformance `subdocument/` reports UNSUPPORTED; roadmap L8 |
+| SQL++ lexer/parser/compiler | Not implemented | roadmap L9 |
+| Secondary indexes | Not implemented | roadmap L10 |
+| Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |
+| Offline migration + verification | Not implemented | roadmap L12 |
+| Assessor (static + workload qualification) | Not implemented | roadmap L12 |
+| DCP consumer (online migration) | Not implemented | roadmap L12 |
+| SDK transactions | Not implemented | excluded from the certified profile |
+| Phoenix LiveView console | Not implemented | roadmap L13 |
 | Active-active replication, mobile, analytics, FTS | Excluded | `docs/compatibility.md` |
 
 No claim in this repository should be read as Couchbase certification. CouchCorner is an

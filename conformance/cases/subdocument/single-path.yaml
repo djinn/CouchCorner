@@ -1,0 +1,35 @@
+id: CC-SUBDOC-0001
+component: cc_subdoc
+feature: single_path_lookup
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+support: unsupported
+unsupported_reason: >-
+  The subdocument engine is not implemented yet (roadmap L8). The case is kept in the corpus so
+  the gap appears in every report as UNSUPPORTED rather than being silently absent.
+
+setup:
+  bucket: default
+
+steps:
+  - operation: subdoc_get
+    key: subdoc-1
+    path: user.name
+    expect: Ada
+
+  - operation: subdoc_mutate_in
+    key: subdoc-1
+    path: user.age
+    operation_name: upsert
+    value: 37
+    expect_status: SUCCESS
+
+invariants: []

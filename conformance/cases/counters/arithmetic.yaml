@@ -1,0 +1,52 @@
+id: CC-CTR-0002
+component: cc_kv
+feature: counter_arithmetic
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: increment
+    key: counter-arith
+    delta: 5
+    initial: 0
+    expect: 0
+
+  - operation: increment
+    key: counter-arith
+    delta: 7
+    initial: 0
+    expect: 7
+
+  - operation: increment
+    key: counter-arith
+    delta: 0
+    initial: 0
+    expect: 7
+
+  - operation: decrement
+    key: counter-arith
+    delta: 3
+    initial: 0
+    expect: 4
+
+  - operation: increment
+    key: counter-arith
+    delta: 0
+    initial: 0
+    expect: 4
+
+  - operation: remove
+    key: counter-arith
+
+invariants:
+  - successful_mutation_changes_cas

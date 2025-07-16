@@ -1,0 +1,4 @@
+# The suite is deliberately small: YAML cases are the only third-party dependency. The binary
+# protocol client is implemented in this directory so that the suite cannot inherit a framing
+# bug from the server it is testing.
+PyYAML>=6.0,<7.0

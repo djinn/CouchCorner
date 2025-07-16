@@ -1,0 +1,45 @@
+id: CC-CTR-0004
+component: cc_kv
+feature: unsigned_wraparound
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  # Counters are unsigned 64-bit and wrap rather than going negative.
+  - operation: increment
+    key: counter-wrap
+    delta: 0
+    initial: 0
+    expect: 0
+
+  - operation: decrement
+    key: counter-wrap
+    delta: 1
+    initial: 0
+    expect: 18446744073709551615
+
+  - operation: increment
+    key: counter-wrap
+    delta: 1
+    initial: 0
+    expect: 0
+
+  - operation: get
+    key: counter-wrap
+    expect_value_b64: AAAAAAAAAAA=
+
+  - operation: remove
+    key: counter-wrap
+
+invariants:
+  - successful_mutation_changes_cas

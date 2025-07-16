@@ -1,0 +1,26 @@
+# Provenance of the reference material used to write cases. The conformance repository records
+# what it consulted, at which version, and under which licence. No source is vendored here:
+# cases are independently authored from published protocol documentation and lawful observation
+# of a reference server (SPECS section 25.1).
+sources:
+  - name: gocbcore
+    version: 10.5.0
+    use: [opcode assignments, collection-id key encoding, HELLO feature ids, SASL advertisement]
+    licence: Apache-2.0
+  - name: gomemcached
+    version: v0 (commit used during protocol review)
+    use: [24-byte header layout, status codes]
+    licence: MIT
+  - name: kv_engine
+    version: 7.6 branch
+    use: [docs/BinaryProtocol.md, docs/SubDocument.md]
+    licence: Apache-2.0 (documentation only; no source imported)
+  - name: couchbase-python-client
+    version: 4.7.0
+    use: [SDK-level error name aliases, behavioural confirmation]
+    licence: Apache-2.0
+
+policy:
+  imported_files: none
+  adaptation: independently authored cases
+  reference_observation: recorded in case comments where behaviour is not documented

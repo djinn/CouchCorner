@@ -1,0 +1,40 @@
+id: CC-KV-GETK-0001
+component: cc_kv
+feature: getk_key_echo
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: getk-doc
+    value:
+      kind: document
+    flags: 42
+
+  # GETK returns the key in the response body. With collections negotiated the request key
+  # carries a ULEB128 collection prefix; the echo is the document key without that prefix.
+  - operation: getk
+    key: getk-doc
+    expect_key: getk-doc
+    expect_flags: 42
+    expect:
+      kind: document
+
+  - operation: getk
+    key: getk-missing
+    expect_error: DOCUMENT_NOT_FOUND
+
+  - operation: remove
+    key: getk-doc
+
+invariants: []

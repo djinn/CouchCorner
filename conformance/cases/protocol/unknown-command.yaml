@@ -1,0 +1,26 @@
+id: CC-PROTO-UNKNOWN-0001
+component: cc_protocol
+feature: unknown_command_does_not_close_connection
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C1
+  reference_version: "7.6"
+
+setup: {}
+
+steps:
+  - operation: unknown_opcode
+    opcode: 0xEB
+    expect_error: UNKNOWN_COMMAND
+
+  # An unknown command is a request error, not a connection error. The next request must be
+  # answered on the same socket, with no reconnect.
+  - operation: noop
+    expect_status: SUCCESS
+
+invariants: []

@@ -1,0 +1,50 @@
+id: CC-CAS-0004
+component: cc_kv
+feature: append_with_cas
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: cas-append
+    value: one
+    datatype: raw
+    capture:
+      cas: first
+
+  - operation: append
+    key: cas-append
+    value: "-two"
+    datatype: raw
+    cas: "${first}"
+    capture:
+      cas: second
+
+  - operation: append
+    key: cas-append
+    value: "-stale"
+    datatype: raw
+    cas: "${first}"
+    expect_error: CAS_MISMATCH
+
+  - operation: get
+    key: cas-append
+    expect_value_b64: b25lLXR3bw==
+
+  - operation: remove
+    key: cas-append
+    cas: "${second}"
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas

@@ -1,0 +1,49 @@
+id: CC-CTR-0001
+component: cc_kv
+feature: counter_creation_semantics
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  # Reference behaviour: creating a counter stores `initial`; the delta is not applied to the
+  # creation. A caller that wants "start at zero, add one" sends initial 0 twice.
+  - operation: increment
+    key: counter-1
+    delta: 1
+    initial: 0
+    capture:
+      cas: created
+
+  - operation: increment
+    key: counter-1
+    delta: 1
+    initial: 0
+
+  - operation: increment
+    key: counter-1
+    delta: 1
+    initial: 0
+    capture:
+      cas: last
+
+  # 2 as an unsigned 64-bit big-endian value.
+  - operation: get
+    key: counter-1
+    expect_value_b64: AAAAAAAAAAI=
+
+  - operation: remove
+    key: counter-1
+    cas: "${last}"
+
+invariants:
+  - successful_mutation_changes_cas

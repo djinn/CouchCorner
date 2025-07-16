@@ -1,0 +1,54 @@
+id: CC-CAS-0001
+component: cc_kv
+feature: compare_and_swap
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+steps:
+  - operation: upsert
+    key: cas-1
+    value:
+      balance: 100
+    capture:
+      cas: initial_cas
+
+  - operation: replace
+    key: cas-1
+    cas: "${initial_cas}"
+    value:
+      balance: 200
+    capture:
+      cas: second_cas
+
+  # The stale CAS is rejected, and the rejected write must not touch the document.
+  - operation: replace
+    key: cas-1
+    cas: "${initial_cas}"
+    value:
+      balance: 300
+    expect_error: CAS_MISMATCH
+
+  - operation: get
+    key: cas-1
+    expect:
+      balance: 200
+
+  - operation: remove
+    key: cas-1
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas
+  - cas_values_are_unique

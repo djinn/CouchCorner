@@ -266,8 +266,11 @@ defmodule CouchCorner.Protocol.Session do
 
       sasl ->
         case Sasl.step(sasl, frame.value, sasl_opts(state)) do
-          {:ok, user} ->
-            {Response.success(frame), %{state | user: user, sasl: nil, phase: :ready}}
+          {:ok, user, server_final} ->
+            # The server-final message carries the signature the client verifies. Dropping it
+            # makes every conforming SCRAM client reject the authentication.
+            {Response.success(frame, value: server_final),
+             %{state | user: user, sasl: nil, phase: :ready}}
 
           {:error, error} ->
             {Response.error(frame, error), %{state | sasl: nil}}
@@ -498,6 +501,10 @@ defmodule CouchCorner.Protocol.Session do
 
   defp execute(name, frame, ns, key, opts, state)
        when name in [:append, :appendq, :prepend, :prependq] do
+    # APPEND/PREPEND carry a CAS on the wire like SET and DELETE; ignoring it silently turns a
+    # compare-and-swap into an unconditional write.
+    opts = Keyword.put(opts, :cas, frame.cas)
+
     result =
       if name in [:append, :appendq] do
         KV.append(ns, key, frame.value, opts)

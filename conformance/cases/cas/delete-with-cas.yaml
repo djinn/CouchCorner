@@ -1,0 +1,50 @@
+id: CC-CAS-0002
+component: cc_kv
+feature: delete_with_cas
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: delete-guard
+    value: {version: 1}
+    capture:
+      cas: v1
+
+  - operation: replace
+    key: delete-guard
+    cas: "${v1}"
+    value: {version: 2}
+    capture:
+      cas: v2
+
+  - operation: remove
+    key: delete-guard
+    cas: "${v1}"
+    expect_error: CAS_MISMATCH
+
+  - operation: get
+    key: delete-guard
+    expect: {version: 2}
+
+  - operation: remove
+    key: delete-guard
+    cas: "${v2}"
+
+  - operation: get
+    key: delete-guard
+    expect_missing: true
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas

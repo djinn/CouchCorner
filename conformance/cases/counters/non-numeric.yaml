@@ -1,0 +1,38 @@
+id: CC-CTR-0003
+component: cc_kv
+feature: counter_on_non_numeric_document
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: counter-json
+    value:
+      not: a counter
+
+  - operation: increment
+    key: counter-json
+    delta: 1
+    initial: 0
+    expect_error: DELTA_BADVAL
+
+  - operation: get
+    key: counter-json
+    expect:
+      not: a counter
+
+  - operation: remove
+    key: counter-json
+
+invariants:
+  - failed_mutation_does_not_change_document

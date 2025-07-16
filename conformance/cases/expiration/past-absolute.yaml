@@ -1,0 +1,44 @@
+id: CC-EXP-0001
+component: cc_kv
+feature: absolute_expiry_in_the_past
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  # An expiry above 30 days is an absolute Unix timestamp. A timestamp in the past means the
+  # document is already expired at the moment it is written.
+  - operation: upsert
+    key: expired-1
+    value: {state: gone}
+    expiry: 1000000000
+
+  - operation: get
+    key: expired-1
+    expect_missing: true
+
+  # The expired row must not block a later INSERT of the same key.
+  - operation: insert
+    key: expired-1
+    value: {state: present}
+    capture:
+      cas: recreated
+
+  - operation: get
+    key: expired-1
+    expect: {state: present}
+
+  - operation: remove
+    key: expired-1
+    cas: "${recreated}"
+
+invariants: []

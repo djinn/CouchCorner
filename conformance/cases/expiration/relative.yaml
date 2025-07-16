@@ -1,0 +1,42 @@
+id: CC-EXP-0002
+component: cc_kv
+feature: relative_expiry
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: expires-soon
+    value: {ttl: 1}
+    expiry: 1
+
+  - operation: get
+    key: expires-soon
+    expect: {ttl: 1}
+
+  - operation: sleep
+    seconds: 1.5
+
+  - operation: get
+    key: expires-soon
+    expect_missing: true
+
+  # Logical expiry is evaluated on read: the row may still exist, but it must be invisible.
+  - operation: insert
+    key: expires-soon
+    value: {ttl: 0}
+
+  - operation: remove
+    key: expires-soon
+
+invariants: []

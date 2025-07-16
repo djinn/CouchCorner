@@ -1,0 +1,70 @@
+id: CC-KV-CRUD-0001
+component: cc_kv
+feature: document_crud
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+steps:
+  - operation: upsert
+    key: customer-1
+    value:
+      name: Ada
+      balance: 100
+    capture:
+      cas: first_cas
+
+  - operation: get
+    key: customer-1
+    expect:
+      name: Ada
+      balance: 100
+    expect_flags: 0
+
+  - operation: insert
+    key: customer-1
+    value:
+      name: Grace
+    expect_error: DOCUMENT_EXISTS
+
+  - operation: get
+    key: customer-1
+    expect:
+      name: Ada
+      balance: 100
+
+  - operation: replace
+    key: customer-1
+    cas: "${first_cas}"
+    value:
+      name: Ada
+      balance: 200
+    capture:
+      cas: second_cas
+
+  - operation: remove
+    key: customer-1
+    cas: "${second_cas}"
+
+  - operation: get
+    key: customer-1
+    expect_missing: true
+
+  - operation: remove
+    key: customer-1
+    expect_error: DOCUMENT_NOT_FOUND
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas

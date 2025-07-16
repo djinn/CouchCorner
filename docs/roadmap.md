@@ -5,7 +5,7 @@ by an executable test, not by code review alone. This file records the order and
 
 | Layer | Scope | Exit condition | Closed |
 | --- | --- | --- | --- |
-| L0 | Specification, repository, conformance format | Canonical YAML cases parse and the comparator runs | 2024-08 |
+| L0 | Specification and canonical case format | The target, the case schema and the classification rules are written down | 2024-08 |
 | L1 | `cc_core` | Config rejects unknown fields; error catalogue maps to protocol and HTTP | 2024-09 |
 | L2 | `cc_storage` | Migrations apply twice safely; documents survive restart byte-exactly | 2024-10 |
 | L3 | `cc_topology` | Stable vBucket map and manifest revisions across restarts | 2024-11 |
@@ -13,6 +13,7 @@ by an executable test, not by code review alone. This file records the order and
 | L5 | `cc_auth` | SCRAM-256/512 exchange verified against RFC vectors; RBAC denies cross-namespace | 2025-01 |
 | L6 | `cc_kv` | CAS race, expiry-over-insert, counters under concurrency | 2025-03 |
 | L7 | `cc_protocol` sessions | Socket-level HELLO/SASL/CRUD with standard and flexible framing; official SDK bootstrap still needs the management config endpoint | 2025-06 (partial) |
+| L7.5 | `conformance` harness | Runner, self-tested oracle, isolation check and an executable corpus; a differential run needs a pinned reference | 2025-07 |
 | L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2026-03 |
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2026-05 |
 | L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2026-09 |
@@ -46,6 +47,21 @@ independent test client that does not share the server's encoder:
 The official Python SDK could not complete bootstrap yet: it discovers the cluster through the
 management HTTP endpoint (`:8091`), which belongs to `cc_management`. The session layer is
 complete enough that the remaining work is the config endpoint, not the KV protocol.
+
+**L7.5 - Conformance harness.** The first executable corpus found two defects the unit suites
+could not see.
+
+* SCRAM authentication dropped the server-final signature (`v=...`). The unit test client used the
+  exchange state directly and never verified the signature, so the omission passed. Every real
+  SCRAM client verifies it, which means no SDK could have authenticated. The signature is now
+  part of `Sasl.step/3`'s contract and is asserted by both suites.
+* APPEND/PREPEND ignored the CAS carried on the wire. `Documents.concat/5` had no CAS predicate
+  and the session did not pass `frame.cas` through, so a compare-and-swap degraded into an
+  unconditional write while still returning success. Fixed in both places; a stale append now
+  returns `CAS_MISMATCH` and leaves the document untouched.
+
+Both are the same lesson: a test that shares assumptions with the implementation cannot falsify
+them. The runner therefore implements the wire format itself and the oracle has its own tests.
 
 **L6 - KV.** Two lessons from this layer are recorded because both were silent under a
 single-threaded test suite.

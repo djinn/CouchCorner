@@ -1,0 +1,61 @@
+id: CC-KV-TOUCH-0001
+component: cc_kv
+feature: touch_and_get_and_touch
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: touched-1
+    value:
+      state: fresh
+    capture:
+      cas: created
+
+  - operation: touch
+    key: touched-1
+    expiry: 120
+    capture:
+      cas: touched
+
+  - operation: get_and_touch
+    key: touched-1
+    expiry: 240
+    expect:
+      state: fresh
+    capture:
+      cas: gat
+
+  - operation: touch
+    key: touched-missing
+    expiry: 60
+    expect_error: DOCUMENT_NOT_FOUND
+
+  - operation: get_and_touch
+    key: touched-missing
+    expiry: 60
+    expect_error: DOCUMENT_NOT_FOUND
+
+  # Touch changes the document's CAS without changing its body.
+  - operation: get
+    key: touched-1
+    expect:
+      state: fresh
+    capture:
+      cas: after
+
+  - operation: remove
+    key: touched-1
+
+invariants:
+  - failed_mutation_does_not_change_document

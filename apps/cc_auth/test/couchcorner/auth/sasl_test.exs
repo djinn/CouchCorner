@@ -56,7 +56,11 @@ defmodule CouchCorner.Auth.SaslTest do
                Sasl.start("SCRAM-SHA-256", client_first("application"), remote: "10.0.0.1")
 
       assert server_first =~ "r=" <> @client_nonce
-      assert {:ok, user} = Sasl.step(state, client_final(state, "hunter2"))
+
+      assert {:ok, user, server_final} = Sasl.step(state, client_final(state, "hunter2"))
+      # A SCRAM client verifies the server, so the server-final signature is part of the
+      # contract rather than optional decoration.
+      assert server_final == "v=" <> Base.encode64(server_signature(state, "hunter2"))
       assert user.username == "application"
       assert user.roles == ["query_select"]
       assert {:ok, reloaded} = Users.get("application")
@@ -69,7 +73,8 @@ defmodule CouchCorner.Auth.SaslTest do
       assert {:continue, state, _server_first} =
                Sasl.start("SCRAM-SHA-512", client_first("application"))
 
-      assert {:ok, user} = Sasl.step(state, client_final(state, "hunter2", :sha512))
+      assert {:ok, user, server_final} = Sasl.step(state, client_final(state, "hunter2", :sha512))
+      assert server_final == "v=" <> Base.encode64(server_signature(state, "hunter2", :sha512))
       assert user.username == "application"
     end
 
@@ -148,5 +153,26 @@ defmodule CouchCorner.Auth.SaslTest do
     proof = :crypto.exor(client_key, signature)
 
     without_proof <> ",p=" <> Base.encode64(proof)
+  end
+
+  defp server_signature(state, password, mechanism \\ :sha256) do
+    hash = if mechanism == :sha512, do: :sha512, else: :sha256
+
+    salted =
+      :crypto.pbkdf2_hmac(
+        hash,
+        password,
+        state.scram.salt,
+        state.scram.iterations,
+        Scram.key_bytes(mechanism)
+      )
+
+    server_key = :crypto.mac(:hmac, hash, salted, "Server Key")
+
+    without_proof = "c=biws,r=" <> state.scram.combined_nonce
+    bare = "n=" <> state.username <> ",r=" <> @client_nonce
+    auth_message = bare <> "," <> state.scram.server_first <> "," <> without_proof
+
+    :crypto.mac(:hmac, hash, server_key, auth_message)
   end
 end

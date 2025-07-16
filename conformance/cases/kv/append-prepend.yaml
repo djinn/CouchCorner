@@ -1,0 +1,58 @@
+id: CC-KV-APPEND-0001
+component: cc_kv
+feature: append_prepend
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: log-1
+    value: abc
+    datatype: raw
+    flags: 7
+    capture:
+      cas: created
+
+  - operation: append
+    key: log-1
+    value: def
+    datatype: raw
+
+  # APPEND/PREPEND do not parse the body. Flags and the document's identity survive, and the
+  # body becomes the concatenation with no JSON re-encoding.
+  - operation: get
+    key: log-1
+    expect_value_b64: YWJjZGVm
+    expect_flags: 7
+
+  - operation: prepend
+    key: log-1
+    value: ">"
+    datatype: raw
+
+  - operation: get
+    key: log-1
+    expect_value_b64: PmFiY2RlZg==
+
+  - operation: append
+    key: log-missing
+    value: x
+    datatype: raw
+    expect_error: DOCUMENT_NOT_FOUND
+
+  - operation: remove
+    key: log-1
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas

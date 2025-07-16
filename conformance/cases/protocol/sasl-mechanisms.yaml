@@ -1,0 +1,24 @@
+id: CC-PROTO-SASL-0001
+component: cc_protocol
+feature: sasl_mechanism_advertisement
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C1
+  reference_version: "7.6"
+
+setup: {}
+
+steps:
+  - operation: list_mechs
+    expect_mechs_include: [SCRAM-SHA-256, SCRAM-SHA-512]
+    # Never advertise a mechanism that is not implemented. PLAIN is legal over TLS or when the
+    # deployment explicitly allows plaintext; it is named here so an accidental invention is
+    # caught, not required.
+    expect_mechs_known: [SCRAM-SHA-256, SCRAM-SHA-512, PLAIN]
+
+invariants: []

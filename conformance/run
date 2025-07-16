@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Entry point for the conformance suite.
+
+Kept as a thin shim so the suite can be extracted to its own repository without changing how it
+is invoked: `./run --target host:11210`.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from runner import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

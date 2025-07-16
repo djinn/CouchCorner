@@ -125,6 +125,15 @@ Logical vBuckets (1,024) are a protocol concern and never determine physical par
 | Migration job crash | Restarts from the last durable checkpoint |
 | Query timeout | PostgreSQL statement cancelled, resources released |
 
+## Verification
+
+Two independent layers check the same behaviour. `mix test` runs the Elixir unit, property and
+integration suites and may use server internals. `conformance/` runs independently authored YAML
+cases over the public binary protocol, implementing the wire format itself so that a framing bug
+cannot cancel out between client and server. The conformance runner imports no server code
+(checked in CI) and has its own oracle tests; a case that fails against the configured reference
+is reported as a reference failure rather than a target defect (ADR 0012).
+
 ## Deliberate omissions
 
 No distributed consensus, no independent cost-based optimiser, no document cache, no second

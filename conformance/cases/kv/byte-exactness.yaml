@@ -1,0 +1,46 @@
+id: CC-KV-BYTES-0001
+component: cc_kv
+feature: byte_exact_values
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  # Every byte value, including NUL, must survive the round trip unchanged. A server that
+  # parses and re-serialises the body would fail this case.
+  - operation: upsert
+    key: bytes-1
+    value_b64: AAECAwQFBgcICQ==
+
+  - operation: get
+    key: bytes-1
+    expect_value_b64: AAECAwQFBgcICQ==
+
+  - operation: upsert
+    key: text-1
+    value: hello world
+    datatype: raw
+    flags: 305419896
+
+  - operation: get
+    key: text-1
+    expect_value_b64: aGVsbG8gd29ybGQ=
+    expect_flags: 305419896
+
+  - operation: remove
+    key: bytes-1
+
+  - operation: remove
+    key: text-1
+
+invariants:
+  - successful_mutation_changes_cas

@@ -1,8 +1,12 @@
 # Compatibility matrix
 
 Everything here describes what CouchCorner attempts and what has been demonstrated. A feature
-listed as supported must have at least one passing conformance case in `conformance/suites/`
+listed as supported must have at least one passing conformance case in `conformance/cases/`
 and must appear in the release report. Nothing in this file is a Couchbase certification.
+
+The matrices below describe the **target profile**. The section "Executable evidence in this
+repository" at the end lists the cases that actually run today; where the two disagree, that
+section and `conformance/reports/conformance-latest.json` win.
 
 ## Reference target
 
@@ -103,3 +107,25 @@ Couchbase Mobile, Sync Gateway, Eventing, Analytics, full-text search parity, ve
 parity, XDCR parity, native active-active multi-region, memcached buckets, MapReduce views,
 distributed PostgreSQL sharding, other database protocols, custom storage engine. These are
 reported as unsupported by the assessor and hidden from the compatibility report's pass rate.
+
+## Executable evidence in this repository
+
+The corpus that currently runs is `conformance/cases/`:
+
+| Suite | Cases | What it demonstrates |
+| --- | --- | --- |
+| `protocol` | 6 | HELLO feature negotiation, SASL advertisement, authentication required, unknown commands do not close the socket, pipelining and quiet responses, error map |
+| `kv` | 5 | CRUD and CAS replace, byte-exact bodies, flags, GETK key echo, append/prepend, touch and get-and-touch |
+| `cas` | 4 | compare-and-swap, delete guarded by CAS, CAS chains, append guarded by CAS |
+| `counters` | 4 | creation semantics, arithmetic, non-numeric rejection, unsigned wraparound |
+| `expiration` | 2 | absolute expiry in the past, relative expiry becoming invisible |
+| `subdocument` | 1 | declared `UNSUPPORTED` (roadmap L8) |
+
+The runner (`conformance/run`) executes the same YAML sequence against a target and, when
+`--reference` is given, against a reference server; `comparator.py` compares observations with
+the rules in SPECS section 30 and `docs/decisions/0012`. The oracle has its own tests
+(`conformance/tests`) because a broken comparator would report a defect as a pass.
+
+A target-only run proves self-consistency against the written requirement. It does **not** prove
+reference compatibility: that requires a pinned Couchbase 7.6 endpoint and is reported as
+`REFERENCE_FAILURE` / differential differences, not inferred.

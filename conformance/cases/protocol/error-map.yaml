@@ -1,0 +1,25 @@
+id: CC-PROTO-ERRMAP-0001
+component: cc_protocol
+feature: error_map
+priority: P1
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup: {}
+
+steps:
+  - operation: error_map
+    expect_status: SUCCESS
+    expect_json_keys: ["0x0001", "0x0002", "0x0082"]
+    expect_json_field:
+      "0x0001.name": KEY_ENOENT
+      "0x0002.name": KEY_EEXISTS
+      "0x0082.name": ENOMEM
+
+invariants: []
