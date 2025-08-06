@@ -20,7 +20,7 @@ defmodule CouchCorner.KV do
   """
 
   alias CouchCorner.Core.{Counter, Error, Namespace}
-  alias CouchCorner.KV.{Durability, Key}
+  alias CouchCorner.KV.{Durability, Key, Subdoc}
   alias CouchCorner.Storage.Documents
 
   @type mutation :: %{cas: non_neg_integer(), token: CouchCorner.Core.MutationToken.t()}
@@ -157,6 +157,88 @@ defmodule CouchCorner.KV do
          :ok <- durability(opts) do
       Documents.concat(ns, key, value, :prepend, opts)
     end
+  end
+
+  @doc """
+  Evaluate subdocument lookups. Returns one result per operation plus the document's flags,
+  which the protocol returns in the response extras of a single-path lookup.
+
+  A multi-lookup returns `SUCCESS` at the top level with per-path statuses, so the result list
+  is where a missing path is reported; only a missing document or a non-JSON document fails the
+  whole request.
+  """
+  @spec subdoc_lookup(Namespace.t(), binary(), [map()], keyword()) ::
+          {:ok, [{:ok, term()} | {:error, atom()}], non_neg_integer(), non_neg_integer()}
+          | {:error, Error.t()}
+  def subdoc_lookup(%Namespace{} = ns, key, operations, opts \\ []) do
+    with :ok <- Key.validate(key),
+         {:ok, doc} <- Documents.get(ns, key, opts),
+         {:ok, json} <- decode_json_document(doc) do
+      {:ok, Subdoc.lookup(json, operations), doc.flags, doc.cas}
+    end
+  end
+
+  @doc """
+  Apply a plan of subdocument mutations atomically.
+
+  The engine runs against a decoded copy; storage writes the result only if every operation
+  succeeded. A failure carries the operation index in `details` so the session can return the
+  multi-mutation error body.
+  """
+  @spec subdoc_mutate(Namespace.t(), binary(), [map()], keyword()) ::
+          {:ok, [term()], mutation()} | {:error, Error.t()}
+  def subdoc_mutate(%Namespace{} = ns, key, operations, opts \\ []) do
+    with :ok <- Key.validate(key),
+         :ok <- durability(opts) do
+      plan = fn
+        nil ->
+          {:error, Error.new(:key_not_found)}
+
+        doc ->
+          with {:ok, json} <- decode_json_document(doc),
+               {:ok, updated, results} <- apply_subdoc_plan(json, operations),
+               {:ok, raw} <- encode_json_document(updated) do
+            update = [datatype: 1, result: results] ++ expiry_option(opts)
+            {:ok, raw, update}
+          end
+      end
+
+      case Documents.mutate_in(ns, key, plan, opts) do
+        {:ok, %{mutation: mutation, result: results}} -> {:ok, results, mutation}
+        {:error, error} -> {:error, error}
+      end
+    end
+  end
+
+  defp apply_subdoc_plan(json, operations) do
+    case Subdoc.mutate(json, operations) do
+      {:ok, updated, results} ->
+        {:ok, updated, results}
+
+      {:error, index, status} ->
+        {:error, Error.new(status, details: %{index: index})}
+    end
+  end
+
+  defp decode_json_document(doc) do
+    if Bitwise.band(doc.datatype, 1) == 1 do
+      case Jason.decode(doc.value) do
+        {:ok, json} -> {:ok, json}
+        {:error, _} -> {:error, Error.new(:subdoc_doc_not_json)}
+      end
+    else
+      {:error, Error.new(:subdoc_doc_not_json)}
+    end
+  end
+
+  defp encode_json_document(json) do
+    {:ok, Jason.encode!(json)}
+  rescue
+    _ -> {:error, Error.new(:subdoc_doc_not_json)}
+  end
+
+  defp expiry_option(opts) do
+    if Keyword.has_key?(opts, :expiry), do: [expiry: Keyword.get(opts, :expiry)], else: []
   end
 
   @doc "`GET_RANDOM_KEY`: a live key from the collection, or `KEY_ENOENT` when empty."

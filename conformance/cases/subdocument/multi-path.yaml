@@ -1,0 +1,69 @@
+id: CC-SUBDOC-0002
+component: cc_subdoc
+feature: multi_path_lookup_and_mutation
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+
+steps:
+  - operation: upsert
+    key: subdoc-multi
+    value:
+      a: 1
+      b: [1, 2]
+
+  - operation: subdoc_multi_lookup
+    key: subdoc-multi
+    operations:
+      - {op: subdoc_get, path: a}
+      - {op: subdoc_exists, path: b}
+      - {op: subdoc_get_count, path: b}
+      - {op: subdoc_get, path: missing}
+    expect_results:
+      - {status: SUCCESS, value: 1}
+      - {status: SUCCESS, value: null}
+      - {status: SUCCESS, value: 2}
+      - {status: SUBDOC_PATH_NOT_FOUND, value: null}
+
+  - operation: subdoc_multi_mutation
+    key: subdoc-multi
+    operations:
+      - {op: subdoc_dict_upsert, path: a, value: 9}
+      - {op: subdoc_array_push_last, path: b, value: 3}
+    expect_status: SUCCESS
+
+  - operation: get
+    key: subdoc-multi
+    expect:
+      a: 9
+      b: [1, 2, 3]
+
+  # The second operation fails, so the first must not be applied.
+  - operation: subdoc_multi_mutation
+    key: subdoc-multi
+    operations:
+      - {op: subdoc_dict_upsert, path: a, value: 100}
+      - {op: subdoc_replace, path: missing, value: 1}
+    expect_error: SUBDOC_PATH_NOT_FOUND
+    expect_failure_index: 1
+
+  - operation: get
+    key: subdoc-multi
+    expect:
+      a: 9
+      b: [1, 2, 3]
+
+  - operation: remove
+    key: subdoc-multi
+
+invariants:
+  - failed_mutation_does_not_change_document

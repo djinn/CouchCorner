@@ -119,7 +119,7 @@ The corpus that currently runs is `conformance/cases/`:
 | `cas` | 4 | compare-and-swap, delete guarded by CAS, CAS chains, append guarded by CAS |
 | `counters` | 4 | creation semantics, arithmetic, non-numeric rejection, unsigned wraparound |
 | `expiration` | 2 | absolute expiry in the past, relative expiry becoming invisible |
-| `subdocument` | 1 | declared `UNSUPPORTED` (roadmap L8) |
+| `subdocument` | 2 | PASS (single-path and multi-path, roadmap L8) |
 
 The runner (`conformance/run`) executes the same YAML sequence against a target and, when
 `--reference` is given, against a reference server; `comparator.py` compares observations with

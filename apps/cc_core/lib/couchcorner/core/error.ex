@@ -66,6 +66,14 @@ defmodule CouchCorner.Core.Error do
     subdoc_delta_invalid:
       {5000, :subdoc_delta_invalid, 400, :invalid, false, "Subdocument delta invalid"},
     delta_badval: {5000, :delta_badval, 400, :invalid, false, "Delta invalid"},
+    subdoc_path_mismatch:
+      {5000, :subdoc_path_mismatch, 400, :invalid, false, "Subdocument path mismatch"},
+    subdoc_number_too_big:
+      {5000, :subdoc_number_too_big, 400, :invalid, false, "Subdocument number too big"},
+    subdoc_path_too_big:
+      {5000, :subdoc_path_too_big, 400, :invalid, false, "Subdocument path too big"},
+    subdoc_invalid_combo:
+      {5000, :subdoc_invalid_combo, 400, :invalid, false, "Invalid subdocument combination"},
     subdoc_value_too_deep:
       {5000, :subdoc_value_too_deep, 400, :invalid, false, "Subdocument value too deep"},
     durability_impossible:

@@ -127,6 +127,96 @@ defmodule CouchCorner.KVTest do
     assert {:ok, _} = KV.upsert(ns, "k", "x", durability: 1)
   end
 
+  describe "subdocuments" do
+    setup %{ns: ns} do
+      body = Jason.encode!(%{"user" => %{"name" => "Ada"}, "roles" => ["admin"], "count" => 1})
+      {:ok, _} = KV.upsert(ns, "subdoc", body, datatype: 1, flags: 42, expiry: 3_600)
+      :ok
+    end
+
+    test "lookups return the value, flags and CAS", %{ns: ns} do
+      assert {:ok, [{:ok, "Ada"}], 42, cas} =
+               KV.subdoc_lookup(ns, "subdoc", [%{op: :get, path: "user.name"}])
+
+      assert is_integer(cas) and cas > 0
+
+      assert {:ok, [{:ok, nil}, {:ok, 1}], 42, _cas} =
+               KV.subdoc_lookup(ns, "subdoc", [
+                 %{op: :exists, path: "user.name"},
+                 %{op: :get_count, path: "roles"}
+               ])
+    end
+
+    test "a mutation is atomic and preserves flags and expiry", %{ns: ns} do
+      {:ok, before} = KV.get(ns, "subdoc")
+
+      assert {:ok, [nil, "2"], mutation} =
+               KV.subdoc_mutate(ns, "subdoc", [
+                 %{op: :dict_upsert, path: "user.name", value: "Grace"},
+                 %{op: :counter, path: "count", value: "1"}
+               ])
+
+      assert mutation.cas > before.cas
+
+      {:ok, doc} = KV.get(ns, "subdoc")
+      assert doc.flags == 42
+      assert doc.expires_at == before.expires_at
+
+      assert Jason.decode!(doc.value) == %{
+               "user" => %{"name" => "Grace"},
+               "roles" => ["admin"],
+               "count" => 2
+             }
+    end
+
+    test "a failed multi-mutation changes nothing and reports the index", %{ns: ns} do
+      {:ok, before} = KV.get(ns, "subdoc")
+
+      assert {:error, %{kind: :subdoc_path_not_found, details: %{index: 1}}} =
+               KV.subdoc_mutate(ns, "subdoc", [
+                 %{op: :dict_upsert, path: "user.name", value: "Grace"},
+                 %{op: :replace, path: "missing", value: 1}
+               ])
+
+      {:ok, after_doc} = KV.get(ns, "subdoc")
+      assert after_doc.value == before.value
+      assert after_doc.cas == before.cas
+    end
+
+    test "a stale CAS is rejected", %{ns: ns} do
+      {:ok, doc} = KV.get(ns, "subdoc")
+
+      {:ok, _, _} =
+        KV.subdoc_mutate(ns, "subdoc", [%{op: :dict_upsert, path: "user.name", value: "A"}])
+
+      assert {:error, %{kind: :cas_mismatch}} =
+               KV.subdoc_mutate(
+                 ns,
+                 "subdoc",
+                 [%{op: :dict_upsert, path: "user.name", value: "B"}],
+                 cas: doc.cas
+               )
+    end
+
+    test "a non-JSON document cannot be mutated", %{ns: ns} do
+      {:ok, _} = KV.upsert(ns, "raw-doc", "not json")
+
+      assert {:error, %{kind: :subdoc_doc_not_json}} =
+               KV.subdoc_lookup(ns, "raw-doc", [%{op: :get, path: "a"}])
+
+      assert {:error, %{kind: :subdoc_doc_not_json}} =
+               KV.subdoc_mutate(ns, "raw-doc", [%{op: :dict_upsert, path: "a", value: 1}])
+    end
+
+    test "a missing document is a document error, not a path error", %{ns: ns} do
+      assert {:error, %{kind: :key_not_found}} =
+               KV.subdoc_lookup(ns, "absent", [%{op: :get, path: "a"}])
+
+      assert {:error, %{kind: :key_not_found}} =
+               KV.subdoc_mutate(ns, "absent", [%{op: :dict_add, path: "a", value: 1}])
+    end
+  end
+
   test "oversized values are rejected by the configured limit", %{ns: ns} do
     previous = Application.get_env(:cc_kv, :max_value_bytes)
     Application.put_env(:cc_kv, :max_value_bytes, 8)

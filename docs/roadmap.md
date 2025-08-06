@@ -14,7 +14,7 @@ by an executable test, not by code review alone. This file records the order and
 | L6 | `cc_kv` | CAS race, expiry-over-insert, counters under concurrency | 2025-03 |
 | L7 | `cc_protocol` sessions | Socket-level HELLO/SASL/CRUD with standard and flexible framing; official SDK bootstrap still needs the management config endpoint | 2025-06 (partial) |
 | L7.5 | `conformance` harness | Runner, self-tested oracle, isolation check and an executable corpus; a differential run needs a pinned reference | 2025-07 |
-| L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2026-03 |
+| L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2025-08 |
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2026-05 |
 | L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2026-09 |
 | L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2026-09 |
@@ -83,6 +83,28 @@ Deleted rows and expired rows look identical to a naive "row exists" check. Inse
 classifies inside one statement: `ON CONFLICT DO NOTHING`, then a conditional takeover of the
 expired row, then a single classification query that distinguishes present, expired and
 absent.
+
+**L8 - Subdocuments.** The engine is a pure function over decoded JSON, and that shape is the
+whole design.
+
+`Subdoc.mutate/2` applies the entire operation list in memory and returns `{:error, index, status}`
+for the first failure. Nothing reaches storage unless every operation succeeded, so "no partially
+applied subdocument mutation may become visible" (SPECS 12) holds by construction rather than by
+a compensating write. The caller (`KV.subdoc_mutate/4`) then performs the write inside the normal
+row lock plus the `(collection, key)` advisory lock, so a concurrent mutation still serialises.
+
+Three wire details cost time:
+
+* An `ARRAY_INSERT` carries its position in the *path* (`tags[1]`), not in a separate field. The
+  first implementation looked for a position argument that never arrives.
+* A failing multi-lookup path has a zero-length value, which is not an empty string. The client
+  reports `None`, so a case can assert "absent" without conflating it with "empty".
+* Subdocument extras are `path_len | flags` with an optional trailing expiry or document-flags
+  block. The parser accepts every documented length rather than rejecting what SDKs actually send.
+
+The reference semantics that surprised us: a counter at a missing path creates the value when the
+parent exists, zero and non-integer deltas are rejected rather than treated as no-ops, and int64
+overflow is an error, not a wrap.
 
 **L9 - SQL++.** MISSING is not NULL. Roughly a third of the compiler's complexity is presence
 tracking, and the first generated-SQL prototype was wrong for `WHERE c.missing IS MISSING`

@@ -27,7 +27,7 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Conformance harness: runner, self-tested oracle, isolation check | Implemented | `conformance/tests`, `conformance/tools` |
 | Differential run against Couchbase 7.6 | Harness ready; no pinned reference in CI | `conformance/README.md`, SPECS section 30 |
 | Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
-| Subdocument single and multi-path | Not implemented | conformance `subdocument/` reports UNSUPPORTED; roadmap L8 |
+| Subdocument single and multi-path | Implemented | `apps/cc_kv/test/couchcorner/kv/subdoc_test.exs`, conformance `subdocument/` |
 | SQL++ lexer/parser/compiler | Not implemented | roadmap L9 |
 | Secondary indexes | Not implemented | roadmap L10 |
 | Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |

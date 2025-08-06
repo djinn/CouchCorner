@@ -72,7 +72,23 @@ OPERATIONS = {
     "append",
     "prepend",
     "pipeline",
+    "subdoc_get",
+    "subdoc_exists",
+    "subdoc_get_count",
+    "subdoc_dict_add",
+    "subdoc_dict_upsert",
+    "subdoc_replace",
+    "subdoc_delete",
+    "subdoc_array_push_last",
+    "subdoc_array_push_first",
+    "subdoc_array_insert",
+    "subdoc_array_add_unique",
+    "subdoc_counter",
+    "subdoc_multi_lookup",
+    "subdoc_multi_mutation",
 }
+
+SUBDOC_LOOKUPS = {"subdoc_get", "subdoc_exists", "subdoc_get_count"}
 
 STATUSES = {
     "PASS",
@@ -543,7 +559,70 @@ class Executor:
         if operation == "pipeline":
             return self.run_pipeline(index, step)
 
+        if operation.startswith("subdoc_"):
+            return self.run_subdoc(index, step)
+
         raise CaseError("unknown operation %r" % operation)
+
+    def run_subdoc(self, index, step):
+        client = self.client
+        operation = step["operation"]
+
+        if operation == "subdoc_multi_lookup":
+            response = client.subdoc_multi_lookup(step["key"], step["operations"])
+            result = self.from_response(index, operation, response, step)
+            raw = memcached.parse_lookup_results(response.value)
+            results = []
+
+            for item, spec in zip(raw, step["operations"]):
+                results.append(
+                    {
+                        "status": item["status"],
+                        "value": decode_subdoc_value(spec["op"], item["value"]),
+                    }
+                )
+
+            result.value = results
+            return result
+
+        if operation == "subdoc_multi_mutation":
+            ops = []
+            for spec in step["operations"]:
+                encoded = b""
+                if "value" in spec:
+                    encoded = json.dumps(spec["value"], separators=(",", ":")).encode()
+                ops.append({"op": spec["op"], "path": spec["path"], "value": encoded, "flags": spec.get("flags", 0)})
+
+            response = client.subdoc_multi_mutation(
+                step["key"], ops, expiry=int(step.get("expiry", 0))
+            )
+            result = self.from_response(index, operation, response, step)
+
+            if response.status == 0:
+                result.value = parse_mutation_results(response.value)
+            else:
+                index_byte, status = struct_unpack_error(response.value)
+                result.value = {"index": index_byte, "status": memcached.STATUS.get(status, status)}
+            return result
+
+        value = None
+        if operation == "subdoc_counter":
+            value = json.dumps(step.get("delta", step.get("value", 1))).encode()
+        elif "value" in step:
+            value = json.dumps(step["value"], separators=(",", ":"), ensure_ascii=False).encode()
+
+        response = client.subdoc(
+            operation,
+            step["key"],
+            step["path"],
+            value=value,
+            flags=int(step.get("flags", 0)),
+            expiry=int(step.get("expiry", 0)),
+        )
+        result = self.from_response(index, operation, response, step)
+        if response.status == 0:
+            result.value = decode_subdoc_value(operation, response.value)
+        return result
 
     def run_pipeline(self, index, step):
         requests = []
@@ -697,6 +776,16 @@ class Executor:
             if actual != expected:
                 fail("response sequence differs: expected %s, got %s" % (expected, actual))
 
+        if "expect_results" in step:
+            expected = step["expect_results"]
+            if result.value != expected:
+                fail("results differ: expected %r, got %r" % (expected, result.value))
+
+        if "expect_failure_index" in step:
+            actual = (result.value or {}).get("index") if isinstance(result.value, dict) else None
+            if actual != step["expect_failure_index"]:
+                fail("expected failure index %s, got %s" % (step["expect_failure_index"], actual))
+
         if "expect_opcode_sequence" in step:
             expected = list(step["expect_opcode_sequence"])
             actual = [entry["operation"] for entry in result.value or []]
@@ -728,6 +817,49 @@ class Executor:
                 raise CaseError("unknown capture field %r" % field)
             self.vars[name] = value
             result.captures[name] = value
+
+
+def struct_unpack_error(value):
+    if len(value) >= 3:
+        return value[0], int.from_bytes(value[1:3], "big")
+    return None, None
+
+
+def decode_subdoc_value(operation, raw):
+    if operation in ("subdoc_exists", "subdoc_delete", "subdoc_dict_add", "subdoc_dict_upsert",
+                     "subdoc_replace", "subdoc_array_push_last", "subdoc_array_push_first",
+                     "subdoc_array_insert", "subdoc_array_add_unique"):
+        return None
+
+    if raw is None:
+        return None
+
+    if operation == "subdoc_get_count":
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    if operation == "subdoc_counter":
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    try:
+        return json.loads(raw.decode())
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {"b64": base64.b64encode(raw).decode()}
+
+
+def parse_mutation_results(body):
+    results = []
+    while body:
+        index, status, length = body[0], int.from_bytes(body[1:3], "big"), int.from_bytes(body[3:7], "big")
+        value = body[7 : 7 + length]
+        results.append({"index": index, "status": memcached.STATUS.get(status, status), "value": value.decode("utf-8", "replace")})
+        body = body[7 + length :]
+    return results
 
 
 def dig(value, path):

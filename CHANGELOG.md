@@ -13,6 +13,11 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   isolation check and 21 executable cases across protocol, KV, CAS, counters and expiration.
   The oracle, comparator and corpus are covered by 25 self-tests that run before every
   compatibility run.
+- `cc_kv`: the subdocument engine — strict path parser (backtick quoting, array indices,
+  byte/depth/index limits), lookups (`GET`, `EXISTS`, `GET_COUNT`), dictionary and array
+  mutations with `MKDIR_P`, counters, and all-or-nothing multi-path mutation returning the
+  failing index. Wired into the session for opcodes `0xC5`-`0xD2`, with two executable
+  conformance cases replacing the earlier declared-`UNSUPPORTED` stub.
 - `mix cc.seed` creates or rotates the administrative user without accepting a password on the
   command line.
 - `scripts/kv_server.exs` starts the development KV endpoint used by the conformance suite.

@@ -1,6 +1,6 @@
 id: CC-SUBDOC-0001
 component: cc_subdoc
-feature: single_path_lookup
+feature: single_path_operations
 priority: P0
 
 provenance:
@@ -11,25 +11,126 @@ requirements:
   compatibility_level: C2
   reference_version: "7.6"
 
-support: unsupported
-unsupported_reason: >-
-  The subdocument engine is not implemented yet (roadmap L8). The case is kept in the corpus so
-  the gap appears in every report as UNSUPPORTED rather than being silently absent.
-
 setup:
   bucket: default
 
 steps:
+  - operation: upsert
+    key: subdoc-1
+    value:
+      user:
+        name: Ada
+      tags: [a, b]
+      count: 1
+
   - operation: subdoc_get
     key: subdoc-1
     path: user.name
     expect: Ada
 
-  - operation: subdoc_mutate_in
+  - operation: subdoc_get
     key: subdoc-1
-    path: user.age
-    operation_name: upsert
-    value: 37
+    path: user.missing
+    expect_error: SUBDOC_PATH_NOT_FOUND
+
+  - operation: subdoc_exists
+    key: subdoc-1
+    path: user.name
     expect_status: SUCCESS
 
-invariants: []
+  - operation: subdoc_get_count
+    key: subdoc-1
+    path: tags
+    expect: 2
+
+  - operation: subdoc_get_count
+    key: subdoc-1
+    path: user.name
+    expect_error: SUBDOC_PATH_MISMATCH
+
+  - operation: subdoc_dict_add
+    key: subdoc-1
+    path: user.email
+    value: a@b
+    capture:
+      cas: after_add
+
+  - operation: subdoc_dict_add
+    key: subdoc-1
+    path: user.email
+    value: c@d
+    expect_error: SUBDOC_PATH_EXISTS
+
+  - operation: subdoc_dict_upsert
+    key: subdoc-1
+    path: user.name
+    value: Grace
+
+  - operation: subdoc_replace
+    key: subdoc-1
+    path: count
+    value: 5
+
+  # A quoted key may contain a dot.
+  - operation: subdoc_dict_upsert
+    key: subdoc-1
+    path: "`a.b`"
+    value: 1
+
+  - operation: subdoc_array_push_last
+    key: subdoc-1
+    path: tags
+    value: c
+
+  - operation: subdoc_array_push_first
+    key: subdoc-1
+    path: tags
+    value: z
+
+  - operation: subdoc_array_insert
+    key: subdoc-1
+    path: tags[1]
+    value: m
+
+  - operation: subdoc_array_add_unique
+    key: subdoc-1
+    path: tags
+    value: a
+    expect_error: SUBDOC_PATH_EXISTS
+
+  - operation: subdoc_array_add_unique
+    key: subdoc-1
+    path: tags
+    value: q
+
+  - operation: subdoc_counter
+    key: subdoc-1
+    path: count
+    delta: 2
+    expect: 7
+
+  - operation: get
+    key: subdoc-1
+    expect:
+      user:
+        name: Grace
+        email: a@b
+      tags: [z, m, a, b, c, q]
+      count: 7
+      a.b: 1
+
+  - operation: subdoc_delete
+    key: subdoc-1
+    path: "a.b"
+
+  - operation: subdoc_delete
+    key: subdoc-1
+    path: "a.b"
+    expect_error: SUBDOC_PATH_NOT_FOUND
+
+  - operation: remove
+    key: subdoc-1
+
+invariants:
+  - failed_mutation_does_not_change_document
+  - successful_mutation_changes_cas

@@ -70,7 +70,25 @@ defmodule CouchCorner.Protocol.Session do
   @counters [:increment, :incrementq, :decrement, :decrementq]
   @expiry_ops [:touch, :gat, :gatq]
 
-  @collection_encoded @reads ++ @writes ++ @counters ++ @expiry_ops
+  @subdoc_lookup [:subdoc_get, :subdoc_exists, :subdoc_get_count]
+
+  @subdoc_mutation [
+    :subdoc_dict_add,
+    :subdoc_dict_upsert,
+    :subdoc_delete,
+    :subdoc_replace,
+    :subdoc_array_push_last,
+    :subdoc_array_push_first,
+    :subdoc_array_insert,
+    :subdoc_array_add_unique,
+    :subdoc_counter
+  ]
+
+  @subdoc @subdoc_lookup ++ @subdoc_mutation ++ [:subdoc_multi_lookup, :subdoc_multi_mutation]
+
+  @multilookup_ops [:get, :exists, :get_count]
+
+  @collection_encoded @reads ++ @writes ++ @counters ++ @expiry_ops ++ @subdoc
 
   @doc false
   @impl true
@@ -368,7 +386,11 @@ defmodule CouchCorner.Protocol.Session do
   end
 
   defp authorise(user, name, ns) do
-    action = if name in @reads, do: :kv_read, else: :kv_write
+    action =
+      if name in @reads or name in @subdoc_lookup or name == :subdoc_multi_lookup,
+        do: :kv_read,
+        else: :kv_write
+
     Roles.check(user, action, ns)
   end
 
@@ -392,6 +414,10 @@ defmodule CouchCorner.Protocol.Session do
   defp durability_code(:majority), do: 1
   defp durability_code(:majority_and_persist_active), do: 2
   defp durability_code(:persist_to_majority), do: 3
+
+  defp execute(name, frame, ns, key, opts, state) when name in @subdoc do
+    execute_subdoc(name, frame, ns, key, opts, state)
+  end
 
   defp execute(name, frame, ns, key, opts, state) when name in @reads do
     case KV.get(ns, key, opts) do
@@ -513,6 +539,300 @@ defmodule CouchCorner.Protocol.Session do
       end
 
     {quiet_or(frame, mutation_response(frame, result)), state}
+  end
+
+  # -- subdocument ------------------------------------------------------------
+
+  defp execute_subdoc(name, frame, ns, key, opts, state) do
+    case parse_subdoc(name, frame) do
+      {:ok, request} ->
+        opts = if request.expiry > 0, do: Keyword.put(opts, :expiry, request.expiry), else: opts
+        run_subdoc(request, frame, ns, key, opts, state)
+
+      {:error, %Error{} = error} ->
+        {Response.error(frame, error), state}
+    end
+  end
+
+  defp parse_subdoc(name, frame) when name in @subdoc_lookup or name in @subdoc_mutation do
+    with {:ok, path_len, flags, expiry} <- subdoc_extras(frame.extras),
+         {:ok, path, payload} <- split_path(frame.value, path_len),
+         :ok <- reject_xattrs(flags),
+         {:ok, operation} <- single_operation(name, path, flags, payload) do
+      {:ok, %{kind: :single, operation: operation, expiry: expiry}}
+    end
+  end
+
+  defp parse_subdoc(:subdoc_multi_lookup, frame) do
+    with {:ok, expiry} <- multi_extras(frame.extras),
+         {:ok, operations} <- parse_opspecs(frame.value, :multi_lookup) do
+      {:ok, %{kind: :multi_lookup, operations: operations, expiry: expiry}}
+    end
+  end
+
+  defp parse_subdoc(:subdoc_multi_mutation, frame) do
+    with {:ok, expiry} <- multi_extras(frame.extras),
+         {:ok, operations} <- parse_opspecs(frame.value, :multi_mutation) do
+      {:ok, %{kind: :multi_mutation, operations: operations, expiry: expiry}}
+    end
+  end
+
+  defp single_operation(name, path, flags, payload) do
+    case operation_atom(name) do
+      {:ok, op} ->
+        with {:ok, value} <- decode_subdoc_value(op, payload) do
+          {:ok, %{op: op, path: path, flags: flags, value: value}}
+        end
+
+      :error ->
+        {:error, Error.new(:invalid_argument, message: "Unknown subdocument operation")}
+    end
+  end
+
+  defp operation_atom(:subdoc_get), do: {:ok, :get}
+  defp operation_atom(:subdoc_exists), do: {:ok, :exists}
+  defp operation_atom(:subdoc_get_count), do: {:ok, :get_count}
+  defp operation_atom(:subdoc_dict_add), do: {:ok, :dict_add}
+  defp operation_atom(:subdoc_dict_upsert), do: {:ok, :dict_upsert}
+  defp operation_atom(:subdoc_delete), do: {:ok, :delete}
+  defp operation_atom(:subdoc_replace), do: {:ok, :replace}
+  defp operation_atom(:subdoc_array_push_last), do: {:ok, :array_push_last}
+  defp operation_atom(:subdoc_array_push_first), do: {:ok, :array_push_first}
+  defp operation_atom(:subdoc_array_insert), do: {:ok, :array_insert}
+  defp operation_atom(:subdoc_array_add_unique), do: {:ok, :array_add_unique}
+  defp operation_atom(:subdoc_counter), do: {:ok, :counter}
+  defp operation_atom(_name), do: :error
+
+  defp decode_subdoc_value(:delete, payload) when payload in ["", nil], do: {:ok, nil}
+
+  defp decode_subdoc_value(op, payload) do
+    cond do
+      op in [:get, :exists, :get_count] and payload != "" ->
+        {:error, Error.new(:invalid_argument, message: "Lookup must not carry a value")}
+
+      op in [:get, :exists, :get_count] ->
+        {:ok, nil}
+
+      true ->
+        case Jason.decode(payload) do
+          {:ok, value} ->
+            {:ok, value}
+
+          {:error, _} ->
+            {:error, Error.new(:subdoc_invalid_combo, message: "Value is not valid JSON")}
+        end
+    end
+  end
+
+  defp subdoc_extras(<<path_len::unsigned-big-16, flags::unsigned-8, rest::binary>>) do
+    case rest do
+      <<>> -> {:ok, path_len, flags, 0}
+      <<expiry::unsigned-big-32>> -> {:ok, path_len, flags, expiry}
+      <<_doc_flags::unsigned-8>> -> {:ok, path_len, flags, 0}
+      <<expiry::unsigned-big-32, _doc_flags::unsigned-8>> -> {:ok, path_len, flags, expiry}
+      _ -> {:error, Error.new(:invalid_argument, message: "Malformed subdocument extras")}
+    end
+  end
+
+  defp subdoc_extras(_extras),
+    do: {:error, Error.new(:invalid_argument, message: "Malformed subdocument extras")}
+
+  defp multi_extras(<<>>), do: {:ok, 0}
+  defp multi_extras(<<expiry::unsigned-big-32>>), do: {:ok, expiry}
+  defp multi_extras(<<_doc_flags::unsigned-8>>), do: {:ok, 0}
+  defp multi_extras(<<expiry::unsigned-big-32, _doc_flags::unsigned-8>>), do: {:ok, expiry}
+
+  defp multi_extras(_extras),
+    do: {:error, Error.new(:invalid_argument, message: "Malformed subdocument extras")}
+
+  defp split_path(value, path_len) do
+    if byte_size(value) >= path_len do
+      <<path::binary-size(path_len), payload::binary>> = value
+      {:ok, path, payload}
+    else
+      {:error, Error.new(:invalid_argument, message: "Subdocument path length exceeds body")}
+    end
+  end
+
+  defp reject_xattrs(flags) do
+    if Bitwise.band(flags, 0x04) != 0 do
+      {:error, Error.new(:not_supported, message: "Extended attributes are not implemented")}
+    else
+      :ok
+    end
+  end
+
+  defp parse_opspecs(binary, kind), do: parse_opspecs(binary, kind, [])
+
+  defp parse_opspecs(<<>>, _kind, acc), do: {:ok, Enum.reverse(acc)}
+
+  defp parse_opspecs(
+         <<opcode::unsigned-8, flags::unsigned-8, path_len::unsigned-big-16, rest::binary>>,
+         :multi_lookup,
+         acc
+       ) do
+    with {:ok, path, tail} <- split_path(rest, path_len),
+         {:ok, op} <- opspec_op(opcode, :multi_lookup),
+         :ok <- reject_xattrs(flags) do
+      parse_opspecs(tail, :multi_lookup, [%{op: op, path: path, flags: flags, value: nil} | acc])
+    end
+  end
+
+  defp parse_opspecs(
+         <<opcode::unsigned-8, flags::unsigned-8, path_len::unsigned-big-16,
+           value_len::unsigned-big-32, rest::binary>>,
+         :multi_mutation,
+         acc
+       ) do
+    with {:ok, op} <- opspec_op(opcode, :multi_mutation),
+         :ok <- reject_xattrs(flags),
+         {:ok, path, payload_and_tail} <- split_path(rest, path_len),
+         true <- byte_size(payload_and_tail) >= value_len,
+         <<payload::binary-size(value_len), tail::binary>> <- payload_and_tail,
+         {:ok, value} <- decode_subdoc_value(op, payload) do
+      parse_opspecs(tail, :multi_mutation, [
+        %{op: op, path: path, flags: flags, value: value} | acc
+      ])
+    else
+      {:error, %Error{} = error} -> {:error, error}
+      _ -> {:error, Error.new(:invalid_argument, message: "Malformed subdocument operation")}
+    end
+  end
+
+  defp parse_opspecs(_binary, _kind, _acc) do
+    {:error, Error.new(:invalid_argument, message: "Malformed subdocument operation list")}
+  end
+
+  defp opspec_op(opcode, kind) do
+    invalid = Error.new(:subdoc_invalid_combo, message: "Invalid operation for this command")
+
+    case Opcode.name(opcode) do
+      :unknown_command ->
+        {:error, invalid}
+
+      name ->
+        case operation_atom(name) do
+          {:ok, op} when kind == :multi_lookup ->
+            if op in @multilookup_ops, do: {:ok, op}, else: {:error, invalid}
+
+          {:ok, op} ->
+            {:ok, op}
+
+          :error ->
+            {:error, invalid}
+        end
+    end
+  end
+
+  defp run_subdoc(%{kind: :single, operation: operation}, frame, ns, key, opts, state) do
+    if operation.op in @multilookup_ops do
+      single_lookup(operation, frame, ns, key, opts, state)
+    else
+      single_mutation(operation, frame, ns, key, opts, state)
+    end
+  end
+
+  defp run_subdoc(%{kind: :multi_lookup, operations: operations}, frame, ns, key, opts, state) do
+    case KV.subdoc_lookup(ns, key, operations, opts) do
+      {:ok, results, flags, cas} ->
+        body =
+          operations
+          |> Enum.zip(results)
+          |> Enum.map(fn {operation, result} -> lookup_result(operation.op, result) end)
+          |> IO.iodata_to_binary()
+
+        {Response.new(frame,
+           status: Status.code(:success),
+           value: body,
+           datatype: 0,
+           cas: cas,
+           extras: <<flags::unsigned-big-32>>
+         ), state}
+
+      {:error, %Error{} = error} ->
+        {Response.error(frame, error), state}
+    end
+  end
+
+  defp run_subdoc(%{kind: :multi_mutation, operations: operations}, frame, ns, key, opts, state) do
+    case KV.subdoc_mutate(ns, key, operations, opts) do
+      {:ok, results, mutation} ->
+        body =
+          results
+          |> Enum.with_index()
+          |> Enum.map(fn {result, index} ->
+            value = mutation_value(result)
+
+            <<index::unsigned-8, 0::unsigned-big-16, byte_size(value)::unsigned-big-32,
+              value::binary>>
+          end)
+          |> IO.iodata_to_binary()
+
+        {Response.new(frame, status: Status.code(:success), value: body, cas: mutation.cas), state}
+
+      {:error, %Error{} = error} ->
+        index = Map.get(error.details, :index, 0)
+        status = Status.code(error.status)
+        body = <<index::unsigned-8, status::unsigned-big-16>>
+
+        {Response.new(frame, status: status, value: body), state}
+    end
+  end
+
+  defp single_lookup(operation, frame, ns, key, opts, state) do
+    case KV.subdoc_lookup(ns, key, [operation], opts) do
+      {:ok, [{:ok, value}], flags, cas} ->
+        {Response.new(frame,
+           status: Status.code(:success),
+           value: lookup_value(operation.op, value),
+           datatype: if(operation.op == :get, do: 1, else: 0),
+           cas: cas,
+           extras: <<flags::unsigned-big-32>>
+         ), state}
+
+      {:ok, [{:error, status}], _flags, _cas} ->
+        {Response.new(frame, status: Status.code(status)), state}
+
+      {:error, %Error{} = error} ->
+        {Response.error(frame, error), state}
+    end
+  end
+
+  defp single_mutation(operation, frame, ns, key, opts, state) do
+    case KV.subdoc_mutate(ns, key, [operation], opts) do
+      {:ok, [result], mutation} ->
+        {Response.new(frame,
+           status: Status.code(:success),
+           value: mutation_value(result),
+           cas: mutation.cas
+         ), state}
+
+      {:error, %Error{} = error} ->
+        {Response.error(frame, error), state}
+    end
+  end
+
+  defp lookup_value(:get, value), do: Jason.encode!(value)
+  defp lookup_value(:exists, _value), do: ""
+  defp lookup_value(:get_count, value) when is_integer(value), do: Integer.to_string(value)
+
+  defp mutation_value(value) when is_binary(value), do: value
+  defp mutation_value(_value), do: ""
+
+  defp lookup_result(_op, {:error, status}) do
+    <<Status.code(status)::unsigned-big-16, 0::unsigned-big-32>>
+  end
+
+  defp lookup_result(:exists, {:ok, _value}), do: <<0::unsigned-big-16, 0::unsigned-big-32>>
+
+  defp lookup_result(op, {:ok, value}) do
+    payload =
+      case op do
+        :get -> Jason.encode!(value)
+        :get_count -> Integer.to_string(value)
+      end
+
+    <<0::unsigned-big-16, byte_size(payload)::unsigned-big-32, payload::binary>>
   end
 
   defp get_random_key(frame, state) do

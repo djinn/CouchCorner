@@ -466,6 +466,7 @@ defmodule CouchCorner.Storage.Documents do
         ) :: {:ok, %{mutation: mutation(), value: binary() | nil}} | {:error, Error.t()}
   def mutate_in(ns, key, fun, opts \\ []) do
     pool = pool(opts)
+    expected_cas = Keyword.get(opts, :cas, 0)
     cas = CASAllocator.next()
     vbucket = VBucket.vbucket(key)
 
@@ -474,6 +475,10 @@ defmodule CouchCorner.Storage.Documents do
 
       case lock_row(conn, ns, key) do
         {:ok, row} ->
+          if expected_cas != 0 and row.cas != expected_cas do
+            Pools.rollback(conn, Error.new(:cas_mismatch))
+          end
+
           case fun.(row_to_document(row)) do
             {:ok, nil, _update_opts} ->
               Postgrex.query!(
@@ -487,7 +492,20 @@ defmodule CouchCorner.Storage.Documents do
               {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: nil}}
 
             {:ok, new_raw, update_opts} when is_binary(new_raw) ->
-              payload = payload!(ns, key, new_raw, Keyword.merge([expiry: 0], update_opts))
+              payload =
+                payload!(
+                  ns,
+                  key,
+                  new_raw,
+                  Keyword.merge([expiry: 0, flags: row.flags], update_opts)
+                )
+
+              # Preserving expiry is the default: a subdocument mutation does not change the
+              # document's TTL unless the request carried one.
+              expires_at =
+                if Keyword.has_key?(update_opts, :expiry),
+                  do: payload.expires_at,
+                  else: row.expires_at
 
               Postgrex.query!(
                 conn,
@@ -506,14 +524,20 @@ defmodule CouchCorner.Storage.Documents do
                   payload.datatype,
                   payload.flags,
                   cas,
-                  payload.expires_at,
+                  expires_at,
                   payload.xattrs
                 ]
               )
 
               seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
-              journal!(conn, ns, key, vbucket, :u, cas, seq, payload.expires_at)
-              {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: new_raw}}
+              journal!(conn, ns, key, vbucket, :u, cas, seq, expires_at)
+
+              {:ok,
+               %{
+                 mutation: mutation(ns, cas, seq, vbucket),
+                 value: new_raw,
+                 result: Keyword.get(update_opts, :result)
+               }}
 
             {:error, %Error{} = error} ->
               Pools.rollback(conn, error)
@@ -551,7 +575,13 @@ defmodule CouchCorner.Storage.Documents do
 
               seq = Sequencer.next!(conn, ns.bucket_id, vbucket)
               journal!(conn, ns, key, vbucket, :u, cas, seq, payload.expires_at)
-              {:ok, %{mutation: mutation(ns, cas, seq, vbucket), value: new_raw}}
+
+              {:ok,
+               %{
+                 mutation: mutation(ns, cas, seq, vbucket),
+                 value: new_raw,
+                 result: Keyword.get(update_opts, :result)
+               }}
 
             {:error, %Error{} = error} ->
               Pools.rollback(conn, error)

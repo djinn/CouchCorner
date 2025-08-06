@@ -55,6 +55,20 @@ OP = {
     "sasl_step": 0x22,
     "select_bucket": 0x89,
     "get_random_key": 0xB6,
+    "subdoc_get": 0xC5,
+    "subdoc_exists": 0xC6,
+    "subdoc_dict_add": 0xC7,
+    "subdoc_dict_upsert": 0xC8,
+    "subdoc_delete": 0xC9,
+    "subdoc_replace": 0xCA,
+    "subdoc_array_push_last": 0xCB,
+    "subdoc_array_push_first": 0xCC,
+    "subdoc_array_insert": 0xCD,
+    "subdoc_array_add_unique": 0xCE,
+    "subdoc_counter": 0xCF,
+    "subdoc_multi_lookup": 0xD0,
+    "subdoc_multi_mutation": 0xD1,
+    "subdoc_get_count": 0xD2,
     "get_cluster_config": 0xB5,
     "get_error_map": 0xFE,
 }
@@ -387,6 +401,30 @@ class Client:
         self.opaque = final_opaque if final_opaque is not None else opaque
         return responses
 
+    # -- subdocuments -------------------------------------------------------
+
+    def subdoc(self, operation, key, path, value=None, flags=0, expiry=0):
+        path_bytes = path.encode()
+        extras = struct.pack(">HB", len(path_bytes), flags)
+        if expiry:
+            extras += struct.pack(">I", expiry)
+        body = path_bytes + (value or b"")
+        return self._request(OP[operation], key=self._key(key), extras=extras, value=body)
+
+    def subdoc_multi_lookup(self, key, operations):
+        return self._request(
+            OP["subdoc_multi_lookup"], key=self._key(key), value=encode_lookup_specs(operations)
+        )
+
+    def subdoc_multi_mutation(self, key, operations, expiry=0):
+        extras = struct.pack(">I", expiry) if expiry else b""
+        return self._request(
+            OP["subdoc_multi_mutation"],
+            key=self._key(key),
+            extras=extras,
+            value=encode_mutation_specs(operations),
+        )
+
     # -- collections --------------------------------------------------------
 
     def get_in_collection(self, collection_id, key):
@@ -401,6 +439,49 @@ class Client:
             value=value,
             datatype=datatype,
         )
+
+
+def encode_lookup_specs(operations):
+    out = b""
+    for operation in operations:
+        opcode = OP[operation["op"]]
+        path = operation["path"].encode()
+        out += struct.pack(">BBH", opcode, operation.get("flags", 0), len(path)) + path
+    return out
+
+
+def encode_mutation_specs(operations):
+    out = b""
+    for operation in operations:
+        opcode = OP[operation["op"]]
+        path = operation["path"].encode()
+        value = operation.get("value", b"")
+        if isinstance(value, str):
+            value = value.encode()
+        out += struct.pack(">BBHI", opcode, operation.get("flags", 0), len(path), len(value))
+        out += path + value
+    return out
+
+
+def parse_lookup_results(body):
+    """Split a multi-lookup response body into per-path results.
+
+    A failing path carries a length of zero, and semantically carries no value
+    at all - a missing path is not an empty string.  We report ``None`` so a
+    case never has to distinguish "absent" from "empty" by byte length.
+    """
+    results = []
+    while body:
+        status, length = struct.unpack(">HI", body[:6])
+        value = body[6 : 6 + length]
+        results.append(
+            {
+                "status": STATUS.get(status, "STATUS_0x%04X" % status),
+                "value": value if status == 0 else None,
+            }
+        )
+        body = body[6 + length :]
+    return results
 
 
 def key_as_bytes(key):
