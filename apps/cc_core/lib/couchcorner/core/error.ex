@@ -41,6 +41,7 @@ defmodule CouchCorner.Core.Error do
     invalid_argument: {1040, :einval, 400, :invalid, false, "Invalid argument"},
     value_too_large: {1040, :e2big, 413, :invalid, false, "Value too large"},
     not_supported: {5010, :not_supported, 501, :unsupported, false, "Operation not supported"},
+    not_found: {4040, :key_enoent, 404, :not_found, false, "Not found"},
     unsupported_feature: {5010, :not_supported, 501, :unsupported, false, "Unsupported feature"},
     internal: {5000, :einternal, 500, :internal, false, "Internal error"},
     timeout: {5000, :tmpfail, 408, :transient, true, "Request timed out"},
