@@ -87,13 +87,19 @@ defmodule CouchCorner.SQLPP.Prepared do
   def handle_call({:fetch, name}, _from, state) do
     case Map.fetch(state.entries, name) do
       :error ->
-        {:reply, {:error, CouchCorner.Core.Error.new(:invalid_argument, message: "Prepared statement #{name} not found")}, state}
+        {:reply,
+         {:error,
+          CouchCorner.Core.Error.new(:invalid_argument,
+            message: "Prepared statement #{name} not found"
+          )}, state}
 
       {:ok, entry} ->
         if expired?(entry, state.ttl_ms) do
           {:reply,
-           {:error, CouchCorner.Core.Error.new(:invalid_argument, message: "Prepared statement #{name} has expired")},
-           %{state | entries: Map.delete(state.entries, name)}}
+           {:error,
+            CouchCorner.Core.Error.new(:invalid_argument,
+              message: "Prepared statement #{name} has expired"
+            )}, %{state | entries: Map.delete(state.entries, name)}}
         else
           {:reply, {:ok, entry}, state}
         end

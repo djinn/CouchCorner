@@ -54,11 +54,8 @@ defmodule CouchCorner.SQLPP.Ast do
     parts |> Enum.reject(&is_nil/1) |> Enum.join(" ")
   end
 
-  def to_sqlpp({:insert, s}),
-    do: "INSERT INTO #{keyspace(s.keyspace)} (KEY, VALUE) VALUES (#{expr(s.key)}, #{expr(s.value)})"
-
-  def to_sqlpp({:upsert, s}),
-    do: "UPSERT INTO #{keyspace(s.keyspace)} (KEY, VALUE) VALUES (#{expr(s.key)}, #{expr(s.value)})"
+  def to_sqlpp({:insert, s}), do: write("INSERT", s)
+  def to_sqlpp({:upsert, s}), do: write("UPSERT", s)
 
   def to_sqlpp({:update, s}),
     do:
@@ -67,7 +64,8 @@ defmodule CouchCorner.SQLPP.Ast do
           expr({:path, path}) <> " = " <> expr(value)
         end) <> clause_suffix(" WHERE", s.where)
 
-  def to_sqlpp({:delete, s}), do: "DELETE FROM #{keyspace(s.keyspace)}" <> clause_suffix(" WHERE", s.where)
+  def to_sqlpp({:delete, s}),
+    do: "DELETE FROM #{keyspace(s.keyspace)}" <> clause_suffix(" WHERE", s.where)
 
   def to_sqlpp({:create_index, s}),
     do:
@@ -77,7 +75,8 @@ defmodule CouchCorner.SQLPP.Ast do
 
   def to_sqlpp({:drop_index, s}), do: "DROP INDEX #{keyspace(s.keyspace)}.#{s.name}"
 
-  def to_sqlpp({:prepare, s}), do: "PREPARE" <> if(s.name, do: " " <> s.name, else: "") <> " AS " <> to_sqlpp(s.statement)
+  def to_sqlpp({:prepare, s}),
+    do: "PREPARE" <> if(s.name, do: " " <> s.name, else: "") <> " AS " <> to_sqlpp(s.statement)
 
   def to_sqlpp({:execute, s}), do: "EXECUTE #{s.name}"
 
@@ -88,8 +87,12 @@ defmodule CouchCorner.SQLPP.Ast do
   def expr({:literal, :missing}), do: "MISSING"
   def expr({:literal, true}), do: "TRUE"
   def expr({:literal, false}), do: "FALSE"
-  def expr({:literal, value}) when is_binary(value), do: "'" <> String.replace(value, "'", "''") <> "'"
+
+  def expr({:literal, value}) when is_binary(value),
+    do: "'" <> String.replace(value, "'", "''") <> "'"
+
   def expr({:literal, value}), do: to_string(value)
+
   def expr({:path, [first | rest]}) do
     first_segment(first) <> Enum.map_join(rest, "", &segment/1)
   end
@@ -101,26 +104,57 @@ defmodule CouchCorner.SQLPP.Ast do
   def expr({:meta, field}), do: "META()." <> Atom.to_string(field)
   def expr({:param, {:positional, n}}), do: "$" <> Integer.to_string(n)
   def expr({:param, {:named, name}}), do: "$" <> name
-  def expr({:binary, op, left, right}), do: "(" <> expr(left) <> " " <> operator(op) <> " " <> expr(right) <> ")"
+
+  def expr({:binary, op, left, right}),
+    do: "(" <> expr(left) <> " " <> operator(op) <> " " <> expr(right) <> ")"
+
   def expr({:unary, :not, value}), do: "(NOT " <> expr(value) <> ")"
   def expr({:unary, :neg, value}), do: "(-" <> expr(value) <> ")"
   def expr({:unary, :pos, value}), do: "(+" <> expr(value) <> ")"
+
   def expr({:is, kind, value, negate}),
-    do: expr(value) <> " IS " <> if(negate, do: "NOT ", else: "") <> String.upcase(Atom.to_string(kind))
+    do:
+      expr(value) <>
+        " IS " <> if(negate, do: "NOT ", else: "") <> String.upcase(Atom.to_string(kind))
+
   def expr({:between, value, low, high, negate}),
-    do: expr(value) <> if(negate, do: " NOT", else: "") <> " BETWEEN " <> expr(low) <> " AND " <> expr(high)
+    do:
+      expr(value) <>
+        if(negate, do: " NOT", else: "") <> " BETWEEN " <> expr(low) <> " AND " <> expr(high)
+
   def expr({:in, value, list, negate}),
-    do: expr(value) <> if(negate, do: " NOT", else: "") <> " IN [" <> Enum.map_join(list, ", ", &expr/1) <> "]"
+    do:
+      expr(value) <>
+        if(negate, do: " NOT", else: "") <> " IN [" <> Enum.map_join(list, ", ", &expr/1) <> "]"
+
   def expr({:like, value, pattern, negate}),
     do: expr(value) <> if(negate, do: " NOT", else: "") <> " LIKE " <> expr(pattern)
-  def expr({:call, name, args, opts}), do: name <> "(" <> if(opts[:distinct], do: "DISTINCT ", else: "") <> Enum.map_join(args, ", ", &expr/1) <> ")"
+
+  def expr({:call, name, args, opts}),
+    do:
+      name <>
+        "(" <>
+        if(opts[:distinct], do: "DISTINCT ", else: "") <> Enum.map_join(args, ", ", &expr/1) <> ")"
+
   def expr({:case, clauses, default}) do
-    body = Enum.map_join(clauses, " ", fn {when_expr, then_expr} -> "WHEN " <> expr(when_expr) <> " THEN " <> expr(then_expr) end)
+    body =
+      Enum.map_join(clauses, " ", fn {when_expr, then_expr} ->
+        "WHEN " <> expr(when_expr) <> " THEN " <> expr(then_expr)
+      end)
+
     "CASE " <> body <> if(default, do: " ELSE " <> expr(default) <> " END", else: " END")
   end
-  def expr({:any, quantifier, binding, body}), do: String.upcase(to_string(quantifier)) <> " " <> binding_render(binding) <> " SATISFIES " <> expr(body) <> " END"
+
+  def expr({:any, quantifier, binding, body}),
+    do:
+      String.upcase(to_string(quantifier)) <>
+        " " <> binding_render(binding) <> " SATISFIES " <> expr(body) <> " END"
+
   def expr({:array, elements}), do: "[" <> Enum.map_join(elements, ", ", &expr/1) <> "]"
-  def expr({:object, pairs}), do: "{" <> Enum.map_join(pairs, ", ", fn {k, v} -> expr(k) <> ": " <> expr(v) end) <> "}"
+
+  def expr({:object, pairs}),
+    do: "{" <> Enum.map_join(pairs, ", ", fn {k, v} -> expr(k) <> ": " <> expr(v) end) <> "}"
+
   def expr({:subquery, statement}), do: "(" <> to_sqlpp(statement) <> ")"
   def expr({:star}), do: "*"
   def expr({:star, alias}), do: alias <> ".*"
@@ -146,17 +180,26 @@ defmodule CouchCorner.SQLPP.Ast do
     do: if(kind == :left, do: "LEFT ", else: "") <> "UNNEST " <> expr(expression) <> " AS " <> alias
 
   defp from_render({:join, kind, left, right, condition}),
-    do: from_render(left) <> " " <> join_kind(kind) <> " " <> from_render(right) <> " ON " <> expr(condition)
+    do:
+      from_render(left) <>
+        " " <> join_kind(kind) <> " " <> from_render(right) <> " ON " <> expr(condition)
 
-  defp from_render({:subquery, statement, alias}), do: "(" <> to_sqlpp(statement) <> ") AS " <> alias
+  defp from_render({:subquery, statement, alias}),
+    do: "(" <> to_sqlpp(statement) <> ") AS " <> alias
 
   defp let_clause(nil), do: nil
   defp let_clause([]), do: nil
-  defp let_clause(bindings), do: "LET " <> Enum.map_join(bindings, ", ", fn {name, value} -> name <> " = " <> expr(value) end)
+
+  defp let_clause(bindings),
+    do:
+      "LET " <> Enum.map_join(bindings, ", ", fn {name, value} -> name <> " = " <> expr(value) end)
 
   defp order_clause(nil), do: nil
   defp order_clause([]), do: nil
-  defp order_clause(items), do: "ORDER BY " <> Enum.map_join(items, ", ", fn {e, dir} -> expr(e) <> " " <> direction(dir) end)
+
+  defp order_clause(items),
+    do:
+      "ORDER BY " <> Enum.map_join(items, ", ", fn {e, dir} -> expr(e) <> " " <> direction(dir) end)
 
   defp clause(_keyword, nil), do: nil
   defp clause(_keyword, []), do: nil
@@ -180,7 +223,9 @@ defmodule CouchCorner.SQLPP.Ast do
   defp keyspace(other), do: to_string(other)
 
   defp quote_ident(name) do
-    if Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name), do: name, else: "`" <> String.replace(name, "`", "``") <> "`"
+    if Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name),
+      do: name,
+      else: "`" <> String.replace(name, "`", "``") <> "`"
   end
 
   defp first_segment({:field, name}) do
@@ -189,7 +234,13 @@ defmodule CouchCorner.SQLPP.Ast do
 
   defp first_segment({:index, value}), do: "[" <> expr(value) <> "]"
 
-  defp segment({:field, name}), do: if(Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name), do: "." <> name, else: "." <> quote_ident(name))
+  defp segment({:field, name}),
+    do:
+      if(Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name),
+        do: "." <> name,
+        else: "." <> quote_ident(name)
+      )
+
   defp segment({:index, value}), do: "[" <> expr(value) <> "]"
 
   defp direction(:desc), do: "DESC"
@@ -214,4 +265,9 @@ defmodule CouchCorner.SQLPP.Ast do
   defp operator(:div), do: "/"
   defp operator(:mod), do: "%"
   defp operator(:concat), do: "||"
+
+  defp write(verb, s) do
+    rows = Enum.map_join(s.rows, ", ", fn {key, value} -> "(#{expr(key)}, #{expr(value)})" end)
+    "#{verb} INTO #{keyspace(s.keyspace)} (KEY, VALUE) VALUES #{rows}"
+  end
 end

@@ -91,9 +91,29 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
     {"to_jsonb((#{text(left_sql)}) || (#{text(right_sql)}))", state}
   end
 
-  def value({:binary, op, _left, _right}, _scope, _state) when op in @comparisons do
-    raise_unsupported("comparison that is not a predicate")
+  # In SQL++ a predicate is a value: `SELECT RAW (1 = 1)` returns `true`, and `$x IS NULL` is a
+  # legitimate way to ask whether an optional argument was supplied. An undecided comparison
+  # (either side unknown) yields SQL NULL, which a raw projection reports as JSON null.
+  def value({:binary, op, _left, _right} = ast, scope, state) when op in @comparisons do
+    predicate_value(ast, scope, state)
   end
+
+  def value({:is, _kind, _inner, _negate} = ast, scope, state),
+    do: predicate_value(ast, scope, state)
+
+  def value({:in, _inner, _list, _negate} = ast, scope, state),
+    do: predicate_value(ast, scope, state)
+
+  def value({:between, _inner, _low, _high, _negate} = ast, scope, state),
+    do: predicate_value(ast, scope, state)
+
+  def value({:like, _inner, _pattern, _negate} = ast, scope, state),
+    do: predicate_value(ast, scope, state)
+
+  def value({:any, _quantifier, _binding, _body} = ast, scope, state),
+    do: predicate_value(ast, scope, state)
+
+  def value({:exists, _} = ast, scope, state), do: predicate_value(ast, scope, state)
 
   def value({:case, clauses, default}, scope, state) do
     {clauses_sql, state} =
@@ -280,9 +300,15 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
     {Enum.map(Functions.sort_terms(sql), &{&1, :asc}), state}
   end
 
+  defp predicate_value(ast, scope, state) do
+    {sql, state} = predicate(ast, scope, state)
+    {"to_jsonb(#{sql})", state}
+  end
+
   @doc "JSONB boolean truth test: only the boolean true is true."
   @spec truthy(String.t()) :: String.t()
-  def truthy(sql), do: "(#{sql} IS NOT NULL AND jsonb_typeof(#{sql}) = 'boolean' AND (#{sql} #>> '{}')::boolean)"
+  def truthy(sql),
+    do: "(#{sql} IS NOT NULL AND jsonb_typeof(#{sql}) = 'boolean' AND (#{sql} #>> '{}')::boolean)"
 
   @doc "SQL conditional for a range comparison under SQL++ ordering."
   @spec comparison(atom(), String.t(), String.t()) :: String.t()
@@ -376,7 +402,12 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
         apply_segments(Map.fetch!(scope.aliases, name).base, rest, scope, state)
 
       scope.default ->
-        apply_segments(Map.fetch!(scope.aliases, scope.default).base, [{:field, name} | rest], scope, state)
+        apply_segments(
+          Map.fetch!(scope.aliases, scope.default).base,
+          [{:field, name} | rest],
+          scope,
+          state
+        )
 
       true ->
         raise_unsupported("identifier #{name}: no keyspace in scope", :keyspace_error)

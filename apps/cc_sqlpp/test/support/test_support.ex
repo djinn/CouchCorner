@@ -22,7 +22,14 @@ defmodule CouchCorner.SQLPP.TestSupport do
   @doc "Seed a small, deliberately mixed-type corpus."
   def seed!(ns) do
     documents = [
-      {"alice", %{"name" => "Alice", "city" => "Melbourne", "age" => 34, "tags" => ["a", "b"], "score" => 1.5}},
+      {"alice",
+       %{
+         "name" => "Alice",
+         "city" => "Melbourne",
+         "age" => 34,
+         "tags" => ["a", "b"],
+         "score" => 1.5
+       }},
       {"bob", %{"name" => "Bob", "city" => "Sydney", "age" => 28, "tags" => ["b"], "score" => 2}},
       {"carol", %{"name" => "Carol", "city" => "Melbourne", "nickname" => nil, "tags" => []}},
       {"dan", %{"name" => "Dan", "city" => "Hobart", "age" => "unknown", "tags" => ["c"]}}

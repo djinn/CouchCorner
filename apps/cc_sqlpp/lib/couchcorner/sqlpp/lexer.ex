@@ -39,7 +39,7 @@ defmodule CouchCorner.SQLPP.Lexer do
     ORDER OUTER OVER PARTITION PREPARE PRIMARY RAW RETURNING RIGHT SATISFIES SELECT SET THEN
     TRUE UNNEST UNSET UPDATE UPSERT USE USING VALUE VALUED VALUES WHEN WHERE WINDOW WITHIN
   )
-  |> MapSet.new()
+            |> MapSet.new()
 
   @doc "Keywords reserved by the lexer."
   @spec keywords() :: MapSet.t()
@@ -55,8 +55,11 @@ defmodule CouchCorner.SQLPP.Lexer do
   @spec tokenize(String.t()) :: {:ok, [Token.t()]} | {:error, Error.t()}
   def tokenize(statement) when is_binary(statement) do
     case scan(statement, 1, 1, []) do
-      {:ok, tokens} -> {:ok, Enum.reverse([%Token{type: :eof, value: nil, line: 0, column: 0} | tokens])}
-      {:error, _} = error -> error
+      {:ok, tokens} ->
+        {:ok, Enum.reverse([%Token{type: :eof, value: nil, line: 0, column: 0} | tokens])}
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -83,7 +86,9 @@ defmodule CouchCorner.SQLPP.Lexer do
   defp scan(<<"`", rest::binary>>, line, col, acc) do
     case quoted_ident(rest, line, col + 1, []) do
       {:ok, name, rest, line, col} ->
-        scan(rest, line, col, [%Token{type: :ident, value: {:quoted, name}, line: line, column: col} | acc])
+        scan(rest, line, col, [
+          %Token{type: :ident, value: {:quoted, name}, line: line, column: col} | acc
+        ])
 
       {:error, message, line, col} ->
         {:error, error(line, col, message)}
@@ -103,7 +108,9 @@ defmodule CouchCorner.SQLPP.Lexer do
   defp scan(<<"$", rest::binary>>, line, col, acc) do
     case parameter(rest) do
       {:ok, param, rest} ->
-        scan(rest, line, col + 1, [%Token{type: :param, value: param, line: line, column: col} | acc])
+        scan(rest, line, col + 1, [
+          %Token{type: :param, value: param, line: line, column: col} | acc
+        ])
 
       :error ->
         {:error, error(line, col, "malformed parameter name")}
@@ -124,7 +131,9 @@ defmodule CouchCorner.SQLPP.Lexer do
 
   defp scan(<<c, rest::binary>>, line, col, acc)
        when c in ?a..?z or c in ?A..?Z or c == ?_ do
-    {name, rest} = take_while(rest, fn ch -> ch in ?a..?z or ch in ?A..?Z or ch in ?0..?9 or ch == ?_ end)
+    {name, rest} =
+      take_while(rest, fn ch -> ch in ?a..?z or ch in ?A..?Z or ch in ?0..?9 or ch == ?_ end)
+
     word = <<c>> <> name
     upper = String.upcase(word)
 
@@ -148,8 +157,7 @@ defmodule CouchCorner.SQLPP.Lexer do
       :error ->
         <<char::utf8, _::binary>> = input
 
-        {:error,
-         error(line, col, "unexpected character #{inspect(<<char::utf8>>)}")}
+        {:error, error(line, col, "unexpected character #{inspect(<<char::utf8>>)}")}
     end
   end
 
@@ -202,7 +210,9 @@ defmodule CouchCorner.SQLPP.Lexer do
   defp parameter(digits) when digits != <<>> do
     case take_while(digits, fn ch -> ch in ?0..?9 end) do
       {"", _} ->
-        case take_while(digits, fn ch -> ch in ?a..?z or ch in ?A..?Z or ch in ?0..?9 or ch == ?_ end) do
+        case take_while(digits, fn ch ->
+               ch in ?a..?z or ch in ?A..?Z or ch in ?0..?9 or ch == ?_
+             end) do
           {"", _} -> :error
           {name, rest} -> {:ok, {:named, name}, rest}
         end
@@ -268,14 +278,44 @@ defmodule CouchCorner.SQLPP.Lexer do
   defp take_while(binary, fun), do: take_while(binary, fun, [])
 
   defp take_while(<<c, rest::binary>>, fun, acc) do
-    if fun.(c), do: take_while(rest, fun, [c | acc]), else: {acc |> Enum.reverse() |> List.to_string(), <<c>> <> rest}
+    if fun.(c),
+      do: take_while(rest, fun, [c | acc]),
+      else: {acc |> Enum.reverse() |> List.to_string(), <<c>> <> rest}
   end
 
   defp take_while(<<>>, _fun, acc), do: {acc |> Enum.reverse() |> List.to_string(), <<>>}
 
   # Longest match first: `<=` must not become `<` followed by `=`.
-  @operators ["||", "::", "<=", ">=", "!=", "<>", "==", "=>", "->", "+", "-", "*", "/", "%", "=",
-              "<", ">", "(", ")", "[", "]", "{", "}", ",", ".", ":", ";", "?"]
+  @operators [
+    "||",
+    "::",
+    "<=",
+    ">=",
+    "!=",
+    "<>",
+    "==",
+    "=>",
+    "->",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "=",
+    "<",
+    ">",
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    ",",
+    ".",
+    ":",
+    ";",
+    "?"
+  ]
 
   defp operator(input) do
     case Enum.find(@operators, &String.starts_with?(input, &1)) do

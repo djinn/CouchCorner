@@ -33,108 +33,163 @@ defmodule CouchCorner.SQLPP.Functions do
 
   defp specs do
     %{
-    "LOWER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "lower") end},
-    "UPPER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "upper") end},
-    "LENGTH" => %{arity: 1, category: :string, sql: &"to_jsonb(char_length(#{txt(hd(&1))}))"},
-    "TRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "btrim") end},
-    "LTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "ltrim") end},
-    "RTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "rtrim") end},
-    "SUBSTR" => %{
-      arity: :variadic,
-      category: :string,
-      sql: fn
-        [value, start] -> "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1))"
-        [value, start, len] -> "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1, (#{num(len)})::int))"
-        args -> raise ArgumentError, "SUBSTR/1 with #{length(args)} arguments"
-      end
-    },
-    "REPLACE" => %{
-      arity: 3,
-      category: :string,
-      sql: fn [value, find, replacement] ->
-        "to_jsonb(replace(#{txt(value)}, #{txt(find)}, #{txt(replacement)}))"
-      end
-    },
-    "CONTAINS" => %{
-      arity: 2,
-      category: :string,
-      sql: fn [value, needle] -> "to_jsonb(position(#{txt(needle)} in #{txt(value)}) > 0)" end
-    },
-    "TOSTRING" => %{arity: 1, category: :string, sql: fn [value] -> "to_jsonb(#{txt(value)})" end},
-    "ABS" => %{arity: 1, category: :number, sql: &"to_jsonb(abs(#{num(hd(&1))}))"},
-    "CEIL" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(ceil(#{num(hd(&1))})))"},
-    "FLOOR" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(floor(#{num(hd(&1))})))"},
-    "ROUND" => %{
-      arity: :variadic,
-      category: :number,
-      sql: fn
-        [value] -> "to_jsonb(trim_scale(round(#{num(value)})))"
-        [value, digits] -> "to_jsonb(trim_scale(round(#{num(value)}, (#{num(digits)})::int)))"
-      end
-    },
-    "TRUNC" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(trunc(#{num(hd(&1))})))"},
-    "SQRT" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(sqrt(#{num(hd(&1))})))"},
-    "POWER" => %{arity: 2, category: :number, sql: fn [base, exponent] -> "to_jsonb(trim_scale(power(#{num(base)}, #{num(exponent)})))" end},
-    "SIGN" => %{arity: 1, category: :number, sql: &"to_jsonb(sign(#{num(hd(&1))}))"},
-    "TONUMBER" => %{arity: 1, category: :number, sql: &safe_number(hd(&1))},
-    "IFNULL" => %{arity: 2, category: :conditional, sql: &if_null(&1)},
-    "IFMISSING" => %{arity: 2, category: :conditional, sql: &if_missing(&1)},
-    "IFMISSINGORNULL" => %{arity: 2, category: :conditional, sql: &if_null(&1)},
-    "NULLIF" => %{arity: 2, category: :conditional, sql: &null_if(&1)},
-    "MISSINGIF" => %{arity: 2, category: :conditional, sql: &missing_if(&1)},
-    "COALESCE" => %{arity: :variadic, category: :conditional, sql: &coalesce(&1)},
-    "TOTYPE" => %{arity: 1, category: :conditional, sql: &"to_jsonb(#{type_name(hd(&1))})"},
-    "ARRAY_LENGTH" => %{arity: 1, category: :array, sql: &"to_jsonb(jsonb_array_length(#{hd(&1)}))"},
-    "ARRAY_APPEND" => %{arity: 2, category: :array, sql: fn [array, value] -> "((#{array}) || jsonb_build_array(#{value}))" end},
-    "ARRAY_PREPEND" => %{arity: 2, category: :array, sql: fn [value, array] -> "(jsonb_build_array(#{value}) || (#{array}))" end},
-    "ARRAY_CONTAINS" => %{
-      arity: 2,
-      category: :array,
-      sql: fn [array, value] -> "to_jsonb((#{array}) @> jsonb_build_array(#{value}))" end
-    },
-    "ARRAY_POSITION" => %{
-      arity: 2,
-      category: :array,
-      sql: fn [array, value] ->
-        "to_jsonb((SELECT min(ordinality) - 1 FROM jsonb_array_elements(#{array}) WITH ORDINALITY t(element, ordinality) WHERE t.element = #{value}))"
-      end
-    },
-    "OBJECT_LENGTH" => %{
-      arity: 1,
-      category: :object,
-      sql: &"to_jsonb((SELECT count(*) FROM jsonb_object_keys(#{hd(&1)})))"
-    },
-    "KEYS" => %{
-      arity: 1,
-      category: :object,
-      sql: &"coalesce(to_jsonb((SELECT jsonb_agg(k) FROM jsonb_object_keys(#{hd(&1)}) AS k)), '[]'::jsonb)"
-    },
-    "NOW_MILLIS" => %{
-      arity: 0,
-      category: :time,
-      sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
-    },
-    "CLOCK_MILLIS" => %{
-      arity: 0,
-      category: :time,
-      sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
-    },
-    "MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
-    "STR_TO_MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
-    "COUNT" => %{arity: :variadic, category: :aggregate, aggregate: true, sql: &count(&1), distinct_sql: &count_distinct(&1)},
-    "SUM" => %{arity: 1, category: :aggregate, aggregate: true, sql: &sum(&1), distinct_sql: &sum_distinct(&1)},
-    "AVG" => %{arity: 1, category: :aggregate, aggregate: true, sql: &avg(&1), distinct_sql: &avg_distinct(&1)},
-    "MIN" => %{arity: 1, category: :aggregate, aggregate: true, sql: fn [value] -> ordered_aggregate(value, :asc) end},
-    "MAX" => %{arity: 1, category: :aggregate, aggregate: true, sql: fn [value] -> ordered_aggregate(value, :desc) end},
-    "ARRAY_AGG" => %{
-      arity: :variadic,
-      category: :aggregate,
-      aggregate: true,
-      sql: fn
-        [value] -> "coalesce(jsonb_agg(#{value}) FILTER (WHERE #{value} IS NOT NULL), '[]'::jsonb)"
-        [value, _order] -> "coalesce(jsonb_agg(#{value}) FILTER (WHERE #{value} IS NOT NULL), '[]'::jsonb)"
-      end
-    }
+      "LOWER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "lower") end},
+      "UPPER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "upper") end},
+      "LENGTH" => %{arity: 1, category: :string, sql: &"to_jsonb(char_length(#{txt(hd(&1))}))"},
+      "TRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "btrim") end},
+      "LTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "ltrim") end},
+      "RTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "rtrim") end},
+      "SUBSTR" => %{
+        arity: :variadic,
+        category: :string,
+        sql: fn
+          [value, start] ->
+            "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1))"
+
+          [value, start, len] ->
+            "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1, (#{num(len)})::int))"
+
+          args ->
+            raise ArgumentError, "SUBSTR/1 with #{length(args)} arguments"
+        end
+      },
+      "REPLACE" => %{
+        arity: 3,
+        category: :string,
+        sql: fn [value, find, replacement] ->
+          "to_jsonb(replace(#{txt(value)}, #{txt(find)}, #{txt(replacement)}))"
+        end
+      },
+      "CONTAINS" => %{
+        arity: 2,
+        category: :string,
+        sql: fn [value, needle] -> "to_jsonb(position(#{txt(needle)} in #{txt(value)}) > 0)" end
+      },
+      "TOSTRING" => %{arity: 1, category: :string, sql: fn [value] -> "to_jsonb(#{txt(value)})" end},
+      "ABS" => %{arity: 1, category: :number, sql: &"to_jsonb(abs(#{num(hd(&1))}))"},
+      "CEIL" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(ceil(#{num(hd(&1))})))"},
+      "FLOOR" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(floor(#{num(hd(&1))})))"},
+      "ROUND" => %{
+        arity: :variadic,
+        category: :number,
+        sql: fn
+          [value] -> "to_jsonb(trim_scale(round(#{num(value)})))"
+          [value, digits] -> "to_jsonb(trim_scale(round(#{num(value)}, (#{num(digits)})::int)))"
+        end
+      },
+      "TRUNC" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(trunc(#{num(hd(&1))})))"},
+      "SQRT" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(sqrt(#{num(hd(&1))})))"},
+      "POWER" => %{
+        arity: 2,
+        category: :number,
+        sql: fn [base, exponent] ->
+          "to_jsonb(trim_scale(power(#{num(base)}, #{num(exponent)})))"
+        end
+      },
+      "SIGN" => %{arity: 1, category: :number, sql: &"to_jsonb(sign(#{num(hd(&1))}))"},
+      "TONUMBER" => %{arity: 1, category: :number, sql: &safe_number(hd(&1))},
+      "IFNULL" => %{arity: 2, category: :conditional, sql: &if_null(&1)},
+      "IFMISSING" => %{arity: 2, category: :conditional, sql: &if_missing(&1)},
+      "IFMISSINGORNULL" => %{arity: 2, category: :conditional, sql: &if_null(&1)},
+      "NULLIF" => %{arity: 2, category: :conditional, sql: &null_if(&1)},
+      "MISSINGIF" => %{arity: 2, category: :conditional, sql: &missing_if(&1)},
+      "COALESCE" => %{arity: :variadic, category: :conditional, sql: &coalesce(&1)},
+      "TOTYPE" => %{arity: 1, category: :conditional, sql: &"to_jsonb(#{type_name(hd(&1))})"},
+      "ARRAY_LENGTH" => %{
+        arity: 1,
+        category: :array,
+        sql: &"to_jsonb(jsonb_array_length(#{hd(&1)}))"
+      },
+      "ARRAY_APPEND" => %{
+        arity: 2,
+        category: :array,
+        sql: fn [array, value] -> "((#{array}) || jsonb_build_array(#{value}))" end
+      },
+      "ARRAY_PREPEND" => %{
+        arity: 2,
+        category: :array,
+        sql: fn [value, array] -> "(jsonb_build_array(#{value}) || (#{array}))" end
+      },
+      "ARRAY_CONTAINS" => %{
+        arity: 2,
+        category: :array,
+        sql: fn [array, value] -> "to_jsonb((#{array}) @> jsonb_build_array(#{value}))" end
+      },
+      "ARRAY_POSITION" => %{
+        arity: 2,
+        category: :array,
+        sql: fn [array, value] ->
+          "to_jsonb((SELECT min(ordinality) - 1 FROM jsonb_array_elements(#{array}) WITH ORDINALITY t(element, ordinality) WHERE t.element = #{value}))"
+        end
+      },
+      "OBJECT_LENGTH" => %{
+        arity: 1,
+        category: :object,
+        sql: &"to_jsonb((SELECT count(*) FROM jsonb_object_keys(#{hd(&1)})))"
+      },
+      "KEYS" => %{
+        arity: 1,
+        category: :object,
+        sql:
+          &"coalesce(to_jsonb((SELECT jsonb_agg(k) FROM jsonb_object_keys(#{hd(&1)}) AS k)), '[]'::jsonb)"
+      },
+      "NOW_MILLIS" => %{
+        arity: 0,
+        category: :time,
+        sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
+      },
+      "CLOCK_MILLIS" => %{
+        arity: 0,
+        category: :time,
+        sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
+      },
+      "MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
+      "STR_TO_MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
+      "COUNT" => %{
+        arity: :variadic,
+        category: :aggregate,
+        aggregate: true,
+        sql: &count(&1),
+        distinct_sql: &count_distinct(&1)
+      },
+      "SUM" => %{
+        arity: 1,
+        category: :aggregate,
+        aggregate: true,
+        sql: &sum(&1),
+        distinct_sql: &sum_distinct(&1)
+      },
+      "AVG" => %{
+        arity: 1,
+        category: :aggregate,
+        aggregate: true,
+        sql: &avg(&1),
+        distinct_sql: &avg_distinct(&1)
+      },
+      "MIN" => %{
+        arity: 1,
+        category: :aggregate,
+        aggregate: true,
+        sql: fn [value] -> ordered_aggregate(value, :asc) end
+      },
+      "MAX" => %{
+        arity: 1,
+        category: :aggregate,
+        aggregate: true,
+        sql: fn [value] -> ordered_aggregate(value, :desc) end
+      },
+      "ARRAY_AGG" => %{
+        arity: :variadic,
+        category: :aggregate,
+        aggregate: true,
+        sql: fn
+          [value] ->
+            "coalesce(jsonb_agg(#{value}) FILTER (WHERE #{present(value)}), '[]'::jsonb)"
+
+          [value, _order] ->
+            "coalesce(jsonb_agg(#{value}) FILTER (WHERE #{present(value)}), '[]'::jsonb)"
+        end
+      }
     }
   end
 
@@ -240,9 +295,11 @@ defmodule CouchCorner.SQLPP.Functions do
     "CASE WHEN #{first} IS NULL OR jsonb_typeof(#{first}) = 'null' THEN #{fallback} ELSE #{first} END"
   end
 
-  defp if_missing([first, fallback]), do: "CASE WHEN #{first} IS NULL THEN #{fallback} ELSE #{first} END"
+  defp if_missing([first, fallback]),
+    do: "CASE WHEN #{first} IS NULL THEN #{fallback} ELSE #{first} END"
 
-  defp null_if([first, second]), do: "CASE WHEN #{first} = #{second} THEN 'null'::jsonb ELSE #{first} END"
+  defp null_if([first, second]),
+    do: "CASE WHEN #{first} = #{second} THEN 'null'::jsonb ELSE #{first} END"
 
   defp missing_if([first, second]), do: "CASE WHEN #{first} = #{second} THEN NULL ELSE #{first} END"
 
@@ -279,13 +336,16 @@ defmodule CouchCorner.SQLPP.Functions do
   defp count(["*"]), do: "to_jsonb(count(*))"
 
   defp count([value]) do
-    "to_jsonb(count(*) FILTER (WHERE #{value} IS NOT NULL AND jsonb_typeof(#{value}) <> 'null'))"
+    "to_jsonb(count(*) FILTER (WHERE #{present(value)}))"
   end
 
   defp count(_arguments), do: raise(ArgumentError, "COUNT takes zero or one argument")
 
   defp count_distinct(["*"]), do: "to_jsonb(count(*))"
-  defp count_distinct([value]), do: "to_jsonb(count(DISTINCT #{value}) FILTER (WHERE #{value} IS NOT NULL))"
+
+  defp count_distinct([value]) do
+    "to_jsonb(count(DISTINCT #{value}) FILTER (WHERE #{present(value)}))"
+  end
 
   defp sum([value]) do
     "to_jsonb(trim_scale(sum(#{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
@@ -306,12 +366,19 @@ defmodule CouchCorner.SQLPP.Functions do
   # MIN/MAX use the same ordering SQL++ uses. PostgreSQL has no min(jsonb), so order the group
   # and take the first element; the aggregate still runs in the database.
   defp ordered_aggregate(value, direction) do
-    terms = value |> sort_terms() |> Enum.map_join(", ", fn term ->
-      if direction == :desc, do: term <> " DESC", else: term
-    end)
+    terms =
+      value
+      |> sort_terms()
+      |> Enum.map_join(", ", fn term ->
+        if direction == :desc, do: term <> " DESC", else: term
+      end)
 
-    "(array_agg(#{value} ORDER BY #{terms}) FILTER (WHERE #{value} IS NOT NULL))[1]"
+    "(array_agg(#{value} ORDER BY #{terms}) FILTER (WHERE #{present(value)}))[1]"
   end
+
+  # Aggregates skip both MISSING and JSON null. That is two different tests: an absent column is
+  # SQL NULL, while a JSON null is a present value whose `jsonb_typeof` is 'null'.
+  defp present(value), do: "(#{value} IS NOT NULL AND jsonb_typeof(#{value}) <> 'null')"
 
   # The SQL++ type order: MISSING < NULL < boolean < number < string < array < object.
   # This is the single definition used by ORDER BY, MIN/MAX and range comparisons.

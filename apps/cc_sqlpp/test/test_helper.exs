@@ -6,6 +6,7 @@ url =
     "postgres://couchcorner:couchcorner@127.0.0.1:5432/couchcorner_test"
 
 Application.put_env(:cc_storage, :database_url, url)
+Application.put_env(:cc_auth, :password_iterations, 1_000)
 CouchCorner.Storage.Schema.migrate!(url: url)
 
 unless CouchCorner.Storage.Pools.up?(:kv) do

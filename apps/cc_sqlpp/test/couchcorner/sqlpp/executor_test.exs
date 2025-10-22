@@ -35,7 +35,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "comparisons use SQL++ type ordering, so a string sorts above every number" do
-    names = query!(~s|SELECT name FROM default WHERE age > 30 ORDER BY name|) |> Enum.map(& &1["name"])
+    names =
+      query!(~s|SELECT name FROM default WHERE age > 30 ORDER BY name|) |> Enum.map(& &1["name"])
+
     assert names == ["Alice", "Dan"]
   end
 
@@ -45,7 +47,10 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "IS NULL and IS MISSING are different predicates" do
-    missing = query!("SELECT name FROM default WHERE nickname IS MISSING ORDER BY name") |> Enum.map(& &1["name"])
+    missing =
+      query!("SELECT name FROM default WHERE nickname IS MISSING ORDER BY name")
+      |> Enum.map(& &1["name"])
+
     null = query!("SELECT name FROM default WHERE nickname IS NULL") |> Enum.map(& &1["name"])
 
     assert missing == ["Alice", "Bob", "Dan"]
@@ -53,7 +58,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "named and positional parameters bind without interpolation" do
-    assert query!(~s|SELECT name FROM default WHERE city = $city ORDER BY name|, args: %{"city" => "Sydney"}) ==
+    assert query!(~s|SELECT name FROM default WHERE city = $city ORDER BY name|,
+             args: %{"city" => "Sydney"}
+           ) ==
              [%{"name" => "Bob"}]
 
     assert query!("SELECT name FROM default WHERE age = $1", args: [34]) == [%{"name" => "Alice"}]
@@ -64,7 +71,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "aggregates ignore MISSING and NULL" do
-    [row] = query!("SELECT COUNT(*) AS total, COUNT(age) AS with_age, SUM(age) AS sum_age FROM default")
+    [row] =
+      query!("SELECT COUNT(*) AS total, COUNT(age) AS with_age, SUM(age) AS sum_age FROM default")
+
     assert row["total"] == 4
     # Dan's age is the string "unknown": present, counted by COUNT, ignored by SUM.
     assert row["with_age"] == 3
@@ -94,7 +103,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "UNNEST produces one row per array element" do
-    rows = query!("SELECT t AS tag FROM default d UNNEST d.tags AS t WHERE d.name = 'Alice' ORDER BY t")
+    rows =
+      query!("SELECT t AS tag FROM default d UNNEST d.tags AS t WHERE d.name = 'Alice' ORDER BY t")
+
     assert rows == [%{"tag" => "a"}, %{"tag" => "b"}]
   end
 
@@ -103,7 +114,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
              [%{"name" => "Dan"}]
 
     # EVERY over an empty array is vacuously true, as SQL++ specifies.
-    assert query!(~s|SELECT name FROM default WHERE EVERY t IN tags SATISFIES t = "b" END ORDER BY name|) ==
+    assert query!(
+             ~s|SELECT name FROM default WHERE EVERY t IN tags SATISFIES t = "b" END ORDER BY name|
+           ) ==
              [%{"name" => "Bob"}, %{"name" => "Carol"}]
   end
 
@@ -115,13 +128,19 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
 
     assert query!(~s|SELECT name FROM default WHERE name LIKE "A%"|) == [%{"name" => "Alice"}]
 
-    [row] = query!(~s|SELECT CASE WHEN age >= 30 THEN "senior" ELSE "junior" END AS band FROM default USE KEYS ["bob"]|)
+    [row] =
+      query!(
+        ~s|SELECT CASE WHEN age >= 30 THEN "senior" ELSE "junior" END AS band FROM default USE KEYS ["bob"]|
+      )
+
     assert row["band"] == "junior"
   end
 
   test "scalar functions" do
     [row] =
-      query!(~s|SELECT LOWER(name) AS lower, LENGTH(name) AS len, SUBSTR(name, 1, 2) AS sub, IFNULL(nickname, "none") AS nick FROM default USE KEYS ["alice"]|)
+      query!(
+        ~s|SELECT LOWER(name) AS lower, LENGTH(name) AS len, SUBSTR(name, 1, 2) AS sub, IFNULL(nickname, "none") AS nick FROM default USE KEYS ["alice"]|
+      )
 
     assert row == %{"lower" => "alice", "len" => 5, "sub" => "li", "nick" => "none"}
   end
@@ -138,24 +157,50 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
 
   test "INSERT, UPDATE and DELETE go through the KV path" do
     assert {:ok, _} =
-             Executor.execute(~s|INSERT INTO default (KEY, VALUE) VALUES ("erin", {"name": "Erin", "city": "Perth"})|)
+             Executor.execute(
+               ~s|INSERT INTO default (KEY, VALUE) VALUES ("erin", {"name": "Erin", "city": "Perth"})|
+             )
 
     assert query!(~s|SELECT name FROM default USE KEYS ["erin"]|) == [%{"name" => "Erin"}]
 
     assert {:ok, _} =
-             Executor.execute(~s|UPDATE default SET city = "Darwin", tags = ["x"] WHERE name = "Erin"|)
+             Executor.execute(
+               ~s|UPDATE default SET city = "Darwin", tags = ["x"] WHERE name = "Erin"|
+             )
 
     assert query!(~s|SELECT city, tags FROM default USE KEYS ["erin"]|) ==
              [%{"city" => "Darwin", "tags" => ["x"]}]
 
     assert {:ok, %{metrics: %{"mutationCount" => 1}}} =
              Executor.execute(~s|DELETE FROM default WHERE name = "Erin"|)
+
     assert query!(~s|SELECT name FROM default USE KEYS ["erin"]|) == []
+  end
+
+  test "one INSERT may carry several rows" do
+    assert {:ok, %{metrics: %{"mutationCount" => 2}}} =
+             Executor.execute(
+               ~s|INSERT INTO default (KEY, VALUE) VALUES ("zoe", {"n": 1}), ("yan", {"n": 2})|
+             )
+
+    assert query!(~s|SELECT n FROM default USE KEYS ["zoe", "yan"] ORDER BY n|) ==
+             [%{"n" => 1}, %{"n" => 2}]
+  end
+
+  test "a predicate used as a value yields true or false" do
+    assert query!(~s|SELECT RAW 1 = 1|) == [true]
+    assert query!(~s|SELECT RAW 1 = 2|) == [false]
+    assert query!(~s|SELECT RAW 2 BETWEEN 1 AND 3|) == [true]
+    # An argument that was not supplied is a missing parameter, but a null argument is a value.
+    assert query!(~s|SELECT RAW $1 IS NULL|, args: [nil]) == [true]
+    assert query!(~s|SELECT RAW $1 IS NULL|, args: ["x"]) == [false]
   end
 
   test "UPSERT replaces an existing document" do
     assert {:ok, _} =
-             Executor.execute(~s|UPSERT INTO default (KEY, VALUE) VALUES ("bob", {"name": "Robert"})|)
+             Executor.execute(
+               ~s|UPSERT INTO default (KEY, VALUE) VALUES ("bob", {"name": "Robert"})|
+             )
 
     assert query!(~s|SELECT name FROM default USE KEYS ["bob"]|) == [%{"name" => "Robert"}]
   end
@@ -170,14 +215,25 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   test "authorisation is checked per keyspace" do
     reader = %{roles: ["data_reader"], grants: []}
 
-    assert {:error, %{kind: :forbidden}} = Executor.execute("SELECT name FROM default", user: reader)
+    assert {:error, %{kind: :forbidden}} =
+             Executor.execute("SELECT name FROM default", user: reader)
 
-    allowed = %{roles: [], grants: [%{role: "query_select", bucket: "default", scope: "_default", collection: "_default"}]}
+    allowed = %{
+      roles: [],
+      grants: [
+        %{role: "query_select", bucket: "default", scope: "_default", collection: "_default"}
+      ]
+    }
+
     assert {:ok, _} = Executor.execute("SELECT name FROM default", user: allowed)
   end
 
   test "PREPARE and EXECUTE reuse a statement with different arguments" do
-    {:ok, prepared} = Executor.execute(~s|PREPARE by_city AS SELECT name FROM default WHERE city = $1 ORDER BY name|)
+    {:ok, prepared} =
+      Executor.execute(
+        ~s|PREPARE by_city AS SELECT name FROM default WHERE city = $1 ORDER BY name|
+      )
+
     [%{"name" => name}] = prepared.results
     assert name == "by_city"
 
@@ -221,7 +277,9 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
   end
 
   test "query context expands a one-part keyspace" do
-    assert query!("SELECT COUNT(*) AS n FROM default", query_context: %{bucket: "default", scope: "_default", collection: "_default"}) ==
+    assert query!("SELECT COUNT(*) AS n FROM default",
+             query_context: %{bucket: "default", scope: "_default", collection: "_default"}
+           ) ==
              [%{"n" => 4}]
   end
 

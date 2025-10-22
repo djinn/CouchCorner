@@ -74,7 +74,9 @@ defmodule CouchCorner.SQLPP.Compiler do
     {ctes, context, state} =
       Enum.reduce(bindings, {[], context, state}, fn {name, statement}, {ctes, context, state} ->
         {compiled, state} = compile_statement(statement, context, state)
-        {ctes ++ [{name, compiled.sql, compiled.keyspaces}], %{context | ctes: Map.put(context.ctes, name, compiled.sql)}, state}
+
+        {ctes ++ [{name, compiled.sql, compiled.keyspaces}],
+         %{context | ctes: Map.put(context.ctes, name, compiled.sql)}, state}
       end)
 
     {compiled, state} = compile_statement(inner, context, state)
@@ -157,9 +159,10 @@ defmodule CouchCorner.SQLPP.Compiler do
     sql =
       cond do
         select[:distinct] && order_sql ->
-          {distinct_order, _state} = distinct_order_terms(select[:order_by], select[:projections], state)
+          {distinct_order, _state} =
+            distinct_order_terms(select[:order_by], select[:projections], state)
 
-          [ "SELECT result FROM (#{inner}) AS q", distinct_order, limit_sql, offset_sql]
+          ["SELECT result FROM (#{inner}) AS q", distinct_order, limit_sql, offset_sql]
           |> Enum.reject(&is_nil/1)
           |> Enum.join(" ")
 
@@ -182,7 +185,13 @@ defmodule CouchCorner.SQLPP.Compiler do
       {:ok, name} ->
         {ref, state} = Expressions.next_name("c", state)
         alias_name = alias_name || name
-        scope = %{aliases: %{alias_name => %{base: "#{ref}.result", ref: nil}}, default: alias_name, bindings: %{}}
+
+        scope = %{
+          aliases: %{alias_name => %{base: "#{ref}.result", ref: nil}},
+          default: alias_name,
+          bindings: %{}
+        }
+
         {"(#{Map.fetch!(context.ctes, name)}) AS #{ref}", scope, state, [], []}
 
       :error ->
@@ -197,7 +206,11 @@ defmodule CouchCorner.SQLPP.Compiler do
           "(#{ref}.expires_at IS NULL OR #{ref}.expires_at > statement_timestamp())"
         ]
 
-        scope = %{aliases: %{alias_name => %{base: "#{ref}.body_json", ref: ref}}, default: alias_name, bindings: %{}}
+        scope = %{
+          aliases: %{alias_name => %{base: "#{ref}.body_json", ref: ref}},
+          default: alias_name,
+          bindings: %{}
+        }
 
         {predicates, state} = use_keys_predicate(use_keys, ref, predicates, scope, state)
 
@@ -221,7 +234,13 @@ defmodule CouchCorner.SQLPP.Compiler do
     {compiled, state} = compile_select(select, context, state, true)
     {ref, state} = Expressions.next_name("s", state)
     sql = "(#{compiled.sql}) AS #{ref}"
-    scope = %{aliases: %{alias_name => %{base: "#{ref}.result", ref: nil}}, default: alias_name, bindings: %{}}
+
+    scope = %{
+      aliases: %{alias_name => %{base: "#{ref}.result", ref: nil}},
+      default: alias_name,
+      bindings: %{}
+    }
+
     {sql, scope, state, compiled.keyspaces, []}
   end
 
@@ -234,6 +253,7 @@ defmodule CouchCorner.SQLPP.Compiler do
       from_item(left, context, state, scope)
 
     combined = merge_scope(scope, left_scope)
+
     {right_sql, right_scope, state, right_keyspaces, right_predicates} =
       from_item(right, context, state, combined)
 
@@ -295,10 +315,17 @@ defmodule CouchCorner.SQLPP.Compiler do
 
     result =
       case length(path) do
-        1 -> resolve.(expand_path(path, context.query_context))
-        2 -> resolve.(path)
-        3 -> resolve.(path)
-        _ -> {:error, Error.new(:keyspace_error, message: "invalid keyspace #{Enum.join(path, ".")}")}
+        1 ->
+          resolve.(expand_path(path, context.query_context))
+
+        2 ->
+          resolve.(path)
+
+        3 ->
+          resolve.(path)
+
+        _ ->
+          {:error, Error.new(:keyspace_error, message: "invalid keyspace #{Enum.join(path, ".")}")}
       end
 
     case result do
@@ -372,7 +399,7 @@ defmodule CouchCorner.SQLPP.Compiler do
                 "jsonb_build_object(#{Expressions.quote_string(name)}, #{statement}) END"
           end)
           |> Enum.join(" || ")
-          |> then(&"(" <> &1 <> ")")
+          |> then(&("(" <> &1 <> ")"))
       end
 
     {sql, aliases, state}
@@ -414,13 +441,18 @@ defmodule CouchCorner.SQLPP.Compiler do
               if projection_name?(projections, name, expression) do
                 name
               else
-                raise_unsupported("ORDER BY #{name} with SELECT DISTINCT must order by a projected field")
+                raise_unsupported(
+                  "ORDER BY #{name} with SELECT DISTINCT must order by a projected field"
+                )
               end
 
             _ ->
               case Enum.find(projections, fn {projected, _alias} -> projected == expression end) do
-                {projected, alias_name} -> alias_name || derive_name(projected)
-                nil -> raise_unsupported("ORDER BY with SELECT DISTINCT must order by a projected field")
+                {projected, alias_name} ->
+                  alias_name || derive_name(projected)
+
+                nil ->
+                  raise_unsupported("ORDER BY with SELECT DISTINCT must order by a projected field")
               end
           end
 
@@ -443,9 +475,14 @@ defmodule CouchCorner.SQLPP.Compiler do
 
   defp projection_name?(projections, name, expression) do
     Enum.any?(projections, fn
-      {:star} -> false
-      {:star, _} -> false
-      {projected, alias_name} -> (alias_name || derive_name(projected)) == name or projected == expression
+      {:star} ->
+        false
+
+      {:star, _} ->
+        false
+
+      {projected, alias_name} ->
+        (alias_name || derive_name(projected)) == name or projected == expression
     end)
   end
 
@@ -508,14 +545,30 @@ defmodule CouchCorner.SQLPP.Compiler do
 
   # -- mutations --------------------------------------------------------------------------
 
-  defp compile_write(%{keyspace: path, key: key, value: value}, context, state) do
+  # Every row of an INSERT/UPSERT becomes one SELECT. Several rows are combined with UNION ALL
+  # and given an explicit ordinal, so the executor applies them in the order they were written:
+  # CAS allocation and the mutation journal are observable, and must not depend on how the
+  # planner chose to flatten a union.
+  defp compile_write(%{keyspace: path, rows: rows}, context, state) do
     {namespace, state} = resolve_keyspace(path, context, state)
     scope = empty_scope()
 
-    {key_sql, state} = Expressions.value(key, scope, state)
-    {value_sql, state} = Expressions.value(value, scope, state)
+    {selects, state} =
+      rows
+      |> Enum.with_index()
+      |> Enum.map_reduce(state, fn {{key, value}, index}, state ->
+        {key_sql, state} = Expressions.value(key, scope, state)
+        {value_sql, state} = Expressions.value(value, scope, state)
 
-    sql = "SELECT (#{key_sql} #>> '{}') AS key, #{value_sql} AS value"
+        {"SELECT (#{key_sql} #>> '{}') AS key, #{value_sql} AS value, #{index} AS ord", state}
+      end)
+
+    sql =
+      case selects do
+        [single] -> String.replace_suffix(single, ", 0 AS ord", "")
+        many -> "SELECT key, value FROM (#{Enum.join(many, " UNION ALL ")}) AS rows ORDER BY ord"
+      end
+
     {%{kind: :write, sql: sql, params: Enum.reverse(state.params)}, state, [namespace]}
   end
 
@@ -527,7 +580,10 @@ defmodule CouchCorner.SQLPP.Compiler do
     predicates = predicates ++ List.wrap(where_sql)
 
     ref = scope.aliases |> Map.fetch!(scope.default) |> Map.fetch!(:ref)
-    {body_sql, state} = apply_assignments("#{ref}.body_json", update.assignments, update.unset, scope, state)
+
+    {body_sql, state} =
+      apply_assignments("#{ref}.body_json", update.assignments, update.unset, scope, state)
+
     {limit_sql, state} = compile_limit(update.limit, :limit, scope, state)
 
     sql =

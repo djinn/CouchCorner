@@ -65,10 +65,11 @@ defmodule CouchCorner.SQLPP.Parser do
     {{:with, %{bindings: bindings, statement: inner}}, rest}
   end
 
-  defp statement([%Token{type: :keyword, value: keyword} | rest]) when keyword in ["INSERT", "UPSERT"] do
+  defp statement([%Token{type: :keyword, value: keyword} | rest])
+       when keyword in ["INSERT", "UPSERT"] do
     {keyspace, rest} = into(rest)
-    {key, value, rest} = key_value(rest)
-    {{if(keyword == "INSERT", do: :insert, else: :upsert), %{keyspace: keyspace, key: key, value: value}}, rest}
+    {rows, rest} = key_values(rest)
+    {{if(keyword == "INSERT", do: :insert, else: :upsert), %{keyspace: keyspace, rows: rows}}, rest}
   end
 
   defp statement([%Token{type: :keyword, value: "UPDATE"} | rest]) do
@@ -81,8 +82,14 @@ defmodule CouchCorner.SQLPP.Parser do
     {limit, rest} = optional_limit(rest)
 
     {{:update,
-      %{keyspace: keyspace, use_keys: use_keys, assignments: assignments, unset: unset, where: where, limit: limit}},
-     rest}
+      %{
+        keyspace: keyspace,
+        use_keys: use_keys,
+        assignments: assignments,
+        unset: unset,
+        where: where,
+        limit: limit
+      }}, rest}
   end
 
   defp statement([%Token{type: :keyword, value: "DELETE"} | rest]) do
@@ -226,8 +233,11 @@ defmodule CouchCorner.SQLPP.Parser do
   defp projections([%Token{type: :op, value: "*"} | rest], _acc), do: {[{:star}], rest}
 
   defp projections(
-         [%Token{type: :ident, value: {_, name}}, %Token{type: :op, value: "."},
-          %Token{type: :op, value: "*"} | rest],
+         [
+           %Token{type: :ident, value: {_, name}},
+           %Token{type: :op, value: "."},
+           %Token{type: :op, value: "*"} | rest
+         ],
          _acc
        ),
        do: {[{:star, name}], rest}
@@ -250,7 +260,10 @@ defmodule CouchCorner.SQLPP.Parser do
 
   defp optional_from(rest), do: {nil, rest}
 
-  defp from_item([%Token{type: :keyword, value: "LEFT"}, %Token{type: :keyword, value: "UNNEST"} | rest]) do
+  defp from_item([
+         %Token{type: :keyword, value: "LEFT"},
+         %Token{type: :keyword, value: "UNNEST"} | rest
+       ]) do
     {expression, rest} = expression(rest, 0)
     {alias, rest} = required_alias(rest, "an UNNEST alias")
     {{:unnest, expression, alias, :left}, rest}
@@ -262,7 +275,9 @@ defmodule CouchCorner.SQLPP.Parser do
     {{:unnest, expression, alias, :inner}, rest}
   end
 
-  defp from_item([%Token{type: :op, value: "("}, %Token{type: :keyword, value: "SELECT"} | _] = tokens) do
+  defp from_item(
+         [%Token{type: :op, value: "("}, %Token{type: :keyword, value: "SELECT"} | _] = tokens
+       ) do
     tokens = expect_op(tokens, "(")
     {inner, rest} = select(tokens)
     rest = expect_op(rest, ")")
@@ -306,7 +321,11 @@ defmodule CouchCorner.SQLPP.Parser do
       [%Token{type: :keyword, value: "UNNEST"} | rest] ->
         {expression, rest} = expression(rest, 0)
         {alias, rest} = required_alias(rest, "an UNNEST alias")
-        from_tail({:join, :inner, left, {:unnest, expression, alias, :inner}, {:literal, true}}, rest)
+
+        from_tail(
+          {:join, :inner, left, {:unnest, expression, alias, :inner}, {:literal, true}},
+          rest
+        )
 
       rest ->
         {left, rest}
@@ -320,7 +339,10 @@ defmodule CouchCorner.SQLPP.Parser do
     from_tail({:join, kind, left, right, condition}, rest)
   end
 
-  defp use_keys([%Token{type: :keyword, value: "USE"}, %Token{type: :keyword, value: "KEYS"} | rest]) do
+  defp use_keys([
+         %Token{type: :keyword, value: "USE"},
+         %Token{type: :keyword, value: "KEYS"} | rest
+       ]) do
     {expression, rest} = expression(rest, 0)
     {expression, rest}
   end
@@ -356,7 +378,10 @@ defmodule CouchCorner.SQLPP.Parser do
     end
   end
 
-  defp optional_group_by([%Token{type: :keyword, value: "GROUP"}, %Token{type: :keyword, value: "BY"} | rest]) do
+  defp optional_group_by([
+         %Token{type: :keyword, value: "GROUP"},
+         %Token{type: :keyword, value: "BY"} | rest
+       ]) do
     {expressions, rest} = expression_list(rest, nil)
     {letting, rest} = optional_letting(rest)
     {expressions, rest, letting}
@@ -374,7 +399,10 @@ defmodule CouchCorner.SQLPP.Parser do
 
   defp optional_having(rest), do: {nil, rest}
 
-  defp optional_order_by([%Token{type: :keyword, value: "ORDER"}, %Token{type: :keyword, value: "BY"} | rest]) do
+  defp optional_order_by([
+         %Token{type: :keyword, value: "ORDER"},
+         %Token{type: :keyword, value: "BY"} | rest
+       ]) do
     order_items(rest, [])
   end
 
@@ -424,10 +452,15 @@ defmodule CouchCorner.SQLPP.Parser do
   defp into([%Token{type: :keyword, value: "INTO"} | rest]), do: keyspace(rest)
   defp into([%Token{} = token | _]), do: fail!(token, "expected INTO")
 
-  # INSERT/UPSERT accept both spellings:
+  # INSERT/UPSERT accept both spellings, and the `VALUES` form takes any number of rows:
+  #
   #   INSERT INTO ks (KEY, VALUE) VALUES ($k, $v)
+  #   INSERT INTO ks (KEY, VALUE) VALUES ("a", {"n": 1}), ("b", {"n": 2})
   #   INSERT INTO ks (KEY $k, VALUE $v)
-  defp key_value(tokens) do
+  #
+  # Every row is a (key, value) pair, so `rows` is a list even when it holds one element. Several
+  # rows are one statement and one mutation count: a caller cannot observe half of them.
+  defp key_values(tokens) do
     rest = expect_op(tokens, "(")
     rest = expect_keyword(rest, "KEY")
 
@@ -435,12 +468,7 @@ defmodule CouchCorner.SQLPP.Parser do
       [%Token{type: :op, value: ","}, %Token{type: :keyword, value: "VALUE"} | rest] ->
         rest = expect_op(rest, ")")
         rest = expect_keyword(rest, "VALUES")
-        rest = expect_op(rest, "(")
-        {key, rest} = expression(rest, 0)
-        rest = expect_op(rest, ",")
-        {value, rest} = expression(rest, 0)
-        rest = expect_op(rest, ")")
-        {key, value, rest}
+        value_rows(rest, [])
 
       rest ->
         {key, rest} = expression(rest, 0)
@@ -448,7 +476,21 @@ defmodule CouchCorner.SQLPP.Parser do
         rest = expect_keyword(rest, "VALUE")
         {value, rest} = expression(rest, 0)
         rest = expect_op(rest, ")")
-        {key, value, rest}
+        {[{key, value}], rest}
+    end
+  end
+
+  defp value_rows(tokens, acc) do
+    rest = expect_op(tokens, "(")
+    {key, rest} = expression(rest, 0)
+    rest = expect_op(rest, ",")
+    {value, rest} = expression(rest, 0)
+    rest = expect_op(rest, ")")
+    acc = [{key, value} | acc]
+
+    case rest do
+      [%Token{type: :op, value: ","} | rest] -> value_rows(rest, acc)
+      rest -> {Enum.reverse(acc), rest}
     end
   end
 
@@ -485,7 +527,10 @@ defmodule CouchCorner.SQLPP.Parser do
     field_segments(rest, [{:field, name}])
   end
 
-  defp field_segments([%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest], acc) do
+  defp field_segments(
+         [%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest],
+         acc
+       ) do
     field_segments(rest, acc ++ [{:field, name}])
   end
 
@@ -571,8 +616,11 @@ defmodule CouchCorner.SQLPP.Parser do
             {:ok, {:binary, comparison_atom(operator), left, right}, rest}
         end
 
-      [%Token{type: :keyword, value: "IS"}, %Token{type: :keyword, value: "NOT"},
-       %Token{type: :keyword, value: kind} | rest]
+      [
+        %Token{type: :keyword, value: "IS"},
+        %Token{type: :keyword, value: "NOT"},
+        %Token{type: :keyword, value: kind} | rest
+      ]
       when kind in ["NULL", "MISSING", "VALUED"] ->
         {:ok, {:is, is_kind(kind), left, true}, rest}
 
@@ -623,7 +671,8 @@ defmodule CouchCorner.SQLPP.Parser do
     {elements, expect_op(rest, ")")}
   end
 
-  defp in_list([%Token{type: :op, value: _} = token | _]), do: fail!(token, "expected a list after IN")
+  defp in_list([%Token{type: :op, value: _} = token | _]),
+    do: fail!(token, "expected a list after IN")
 
   defp unary([%Token{type: :keyword, value: "NOT"} | rest]) do
     {value, rest} = expression(rest, 7)
@@ -656,11 +705,17 @@ defmodule CouchCorner.SQLPP.Parser do
     postfix({:star, path_root(value)}, rest)
   end
 
-  defp postfix({:path, segments}, [%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest]) do
+  defp postfix({:path, segments}, [
+         %Token{type: :op, value: "."},
+         %Token{type: :ident, value: {_, name}} | rest
+       ]) do
     postfix({:path, segments ++ [{:field, name}]}, rest)
   end
 
-  defp postfix({:field_of, parent, _}, [%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest]) do
+  defp postfix({:field_of, parent, _}, [
+         %Token{type: :op, value: "."},
+         %Token{type: :ident, value: {_, name}} | rest
+       ]) do
     postfix({:field_of, parent, name}, rest)
   end
 
@@ -717,7 +772,9 @@ defmodule CouchCorner.SQLPP.Parser do
     {{:object, pairs}, expect_op(rest, "}")}
   end
 
-  defp primary([%Token{type: :op, value: "("}, %Token{type: :keyword, value: "SELECT"} | _] = tokens) do
+  defp primary(
+         [%Token{type: :op, value: "("}, %Token{type: :keyword, value: "SELECT"} | _] = tokens
+       ) do
     tokens = expect_op(tokens, "(")
     {inner, rest} = select(tokens)
     {{:subquery, inner}, expect_op(rest, ")")}
@@ -782,7 +839,10 @@ defmodule CouchCorner.SQLPP.Parser do
 
     if match?([%Token{type: :keyword, value: "WHEN"} | _], rest) do
       {clauses, rest} = when_clauses(rest, [], base)
-      clauses = if base, do: Enum.map(clauses, fn {c, v} -> {{:binary, :eq, base, c}, v} end), else: clauses
+
+      clauses =
+        if base, do: Enum.map(clauses, fn {c, v} -> {{:binary, :eq, base, c}, v} end), else: clauses
+
       {default, rest} = optional_else(rest)
       rest = expect_keyword(rest, "END")
       {{:case, clauses, default}, rest}
@@ -902,7 +962,10 @@ defmodule CouchCorner.SQLPP.Parser do
     keyspace_tail(rest, [first])
   end
 
-  defp keyspace_tail([%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest], acc)
+  defp keyspace_tail(
+         [%Token{type: :op, value: "."}, %Token{type: :ident, value: {_, name}} | rest],
+         acc
+       )
        when length(acc) < 3 do
     keyspace_tail(rest, acc ++ [name])
   end
@@ -913,8 +976,11 @@ defmodule CouchCorner.SQLPP.Parser do
   defp quoted_or_plain_ident([%Token{} = token | _]), do: fail!(token, "expected a keyspace name")
   defp quoted_or_plain_ident([]), do: fail!(eof_token(), "expected a keyspace name")
 
-  defp optional_alias([%Token{type: :keyword, value: "AS"}, %Token{type: :ident, value: {_, alias}} | rest]),
-    do: {alias, rest}
+  defp optional_alias([
+         %Token{type: :keyword, value: "AS"},
+         %Token{type: :ident, value: {_, alias}} | rest
+       ]),
+       do: {alias, rest}
 
   defp optional_alias([%Token{type: :ident, value: {_, alias}} | rest]), do: {alias, rest}
   defp optional_alias(rest), do: {nil, rest}

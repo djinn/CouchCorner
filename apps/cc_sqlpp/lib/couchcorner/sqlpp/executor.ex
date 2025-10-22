@@ -68,7 +68,13 @@ defmodule CouchCorner.SQLPP.Executor do
     with {:ok, compiled} <- compile(ast, context, opts),
          :ok <- authorise(compiled, opts) do
       name = name || "stmt_" <> String.slice(Compiler.format_ast(ast) |> fingerprint(), 0, 16)
-      :ok = Prepared.put(name, %{ast: ast, text: Compiler.format_ast(ast), keyspaces: compiled.keyspaces})
+
+      :ok =
+        Prepared.put(name, %{
+          ast: ast,
+          text: Compiler.format_ast(ast),
+          keyspaces: compiled.keyspaces
+        })
 
       {:ok,
        %{
@@ -216,7 +222,11 @@ defmodule CouchCorner.SQLPP.Executor do
         :ok
 
       user ->
-        Resolver.authorise(user, compiled.keyspaces, Resolver.action(Map.get(compiled, :action) || statement_action(compiled)))
+        Resolver.authorise(
+          user,
+          compiled.keyspaces,
+          Resolver.action(Map.get(compiled, :action) || statement_action(compiled))
+        )
     end
   end
 
@@ -257,15 +267,22 @@ defmodule CouchCorner.SQLPP.Executor do
 
   defp bind_one({:positional, index}, args) do
     case positional(args, index) do
-      {:ok, value} -> {:ok, Jason.encode!(value)}
-      :error -> {:error, Error.new(:parameter_missing, message: "No value for positional parameter $#{index}")}
+      {:ok, value} ->
+        {:ok, Jason.encode!(value)}
+
+      :error ->
+        {:error,
+         Error.new(:parameter_missing, message: "No value for positional parameter $#{index}")}
     end
   end
 
   defp bind_one({:named, name}, args) do
     case named(args, name) do
-      {:ok, value} -> {:ok, Jason.encode!(value)}
-      :error -> {:error, Error.new(:parameter_missing, message: "No value for named parameter $#{name}")}
+      {:ok, value} ->
+        {:ok, Jason.encode!(value)}
+
+      :error ->
+        {:error, Error.new(:parameter_missing, message: "No value for named parameter $#{name}")}
     end
   end
 
@@ -299,8 +316,12 @@ defmodule CouchCorner.SQLPP.Executor do
     expressions
     |> Enum.reduce_while({:ok, []}, fn expression, {:ok, acc} ->
       case literal_value(expression, args) do
-        {:ok, value} -> {:cont, {:ok, [value | acc]}}
-        :error -> {:halt, {:error, Error.new(:invalid_argument, message: "EXECUTE arguments must be literals")}}
+        {:ok, value} ->
+          {:cont, {:ok, [value | acc]}}
+
+        :error ->
+          {:halt,
+           {:error, Error.new(:invalid_argument, message: "EXECUTE arguments must be literals")}}
       end
     end)
     |> case do
@@ -310,7 +331,10 @@ defmodule CouchCorner.SQLPP.Executor do
   end
 
   defp literal_value({:literal, value}, _args), do: {:ok, value}
-  defp literal_value({:unary, :neg, {:literal, value}}, _args) when is_number(value), do: {:ok, -value}
+
+  defp literal_value({:unary, :neg, {:literal, value}}, _args) when is_number(value),
+    do: {:ok, -value}
+
   defp literal_value({:param, {:positional, index}}, args), do: positional(args, index)
   defp literal_value({:param, {:named, name}}, args), do: named(args, name)
   defp literal_value(_other, _args), do: :error
@@ -341,11 +365,16 @@ defmodule CouchCorner.SQLPP.Executor do
         Error.new(:timeout)
 
       _ ->
-        Error.new(:internal, message: "Query execution failed", details: Map.take(error.details, [:pg_code]))
+        Error.new(:internal,
+          message: "Query execution failed",
+          details: Map.take(error.details, [:pg_code])
+        )
     end
   end
 
-  defp map_database_error(%Error{kind: :timeout} = error), do: Error.new(:timeout, details: error.details)
+  defp map_database_error(%Error{kind: :timeout} = error),
+    do: Error.new(:timeout, details: error.details)
+
   defp map_database_error(%Error{} = error), do: error
 
   defp measure(result, elapsed_us) do
