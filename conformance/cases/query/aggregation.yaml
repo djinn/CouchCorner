@@ -1,0 +1,134 @@
+id: CC-QUERY-0004
+component: cc_sqlpp
+feature: aggregation
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+steps:
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq4-1", {"city": "Melbourne", "age": 34, "tags": ["a", "b"]})
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq4-2", {"city": "Sydney", "age": 28, "tags": ["b"]})
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq4-3", {"city": "Melbourne", "age": 41})
+  # A row with no age at all; aggregates have to skip it rather than count it as zero.
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq4-4", {"city": "Hobart"})
+
+  - operation: query
+    statement: >-
+      SELECT RAW COUNT(*) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [4]
+
+  - operation: query
+    statement: >-
+      SELECT RAW COUNT(age) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [3]
+
+  - operation: query
+    statement: >-
+      SELECT RAW SUM(age) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [103]
+
+  - operation: query
+    statement: >-
+      SELECT RAW AVG(age) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [34.333333333333336]
+
+  - operation: query
+    statement: >-
+      SELECT RAW MIN(age) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [28]
+
+  - operation: query
+    statement: >-
+      SELECT RAW MAX(age) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [41]
+
+  # Aggregates skip JSON null as well as missing, and MIN/MAX compare across types using the
+  # SQL++ type order rather than failing on unlike values.
+  - operation: query
+    statement: >-
+      SELECT RAW MIN(v) FROM default UNNEST [3, "a", null] AS v
+      WHERE META().id = "ccq4-1"
+    expect_results: [3]
+
+  - operation: query
+    statement: >-
+      SELECT RAW MAX(v) FROM default UNNEST [3, "a", null] AS v
+      WHERE META().id = "ccq4-1"
+    expect_results: [a]
+
+  - operation: query
+    statement: >-
+      SELECT RAW ARRAY_AGG(v) FROM default UNNEST [1, null, 2] AS v
+      WHERE META().id = "ccq4-1"
+    expect_results: [[1, 2]]
+
+  - operation: query
+    statement: >-
+      SELECT city, COUNT(*) AS residents FROM default WHERE META().id LIKE "ccq4-%"
+      GROUP BY city ORDER BY city
+    expect_results:
+      - {city: Hobart, residents: 1}
+      - {city: Melbourne, residents: 2}
+      - {city: Sydney, residents: 1}
+
+  - operation: query
+    statement: >-
+      SELECT city, COUNT(*) AS residents FROM default WHERE META().id LIKE "ccq4-%"
+      GROUP BY city HAVING COUNT(*) > 1
+    expect_results:
+      - {city: Melbourne, residents: 2}
+
+  # A group key that is absent from a document groups under MISSING; the projection omits the
+  # missing key rather than inventing a null.
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq4-5", {"age": 5})
+  - operation: query
+    statement: >-
+      SELECT city, COUNT(*) AS residents FROM default WHERE META().id LIKE "ccq4-%"
+      GROUP BY city ORDER BY city
+    expect_results:
+      - {residents: 1}
+      - {city: Hobart, residents: 1}
+      - {city: Melbourne, residents: 2}
+      - {city: Sydney, residents: 1}
+
+  - operation: query
+    statement: >-
+      SELECT RAW COUNT(DISTINCT city) FROM default WHERE META().id LIKE "ccq4-%"
+    expect_results: [3]
+
+  # An aggregate over an empty result set is not an error: COUNT is 0, and SUM/AVG are null.
+  - operation: query
+    statement: >-
+      SELECT RAW COUNT(*) FROM default WHERE META().id LIKE "ccq4-nothing-%"
+    expect_results: [0]
+
+  - operation: query
+    statement: >-
+      SELECT RAW SUM(age) FROM default WHERE META().id LIKE "ccq4-nothing-%"
+    expect_results: [null]
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccq4-%"
+    expect_mutation_count: 5

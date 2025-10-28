@@ -1,0 +1,115 @@
+id: CC-QUERY-0003
+component: cc_sqlpp
+feature: ordering_across_types
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+# One document per SQL++ type, all carrying the same field name, plus a row where the field is
+# absent. SQL++ defines a single total order over types: MISSING < NULL < boolean < number <
+# string < array < object. Ordering by a mixed field must follow that order, not the storage
+# engine's own idea of how to compare unlike values.
+steps:
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-1", {"n": 1})
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-2", {"v": null, "n": 2})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-3", {"v": false, "n": 3})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-4", {"v": true, "n": 4})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-5", {"v": 2, "n": 5})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-6", {"v": "a", "n": 6})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-7", {"v": [1], "n": 7})
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3-8", {"v": {"a": 1}, "n": 8})
+
+  - operation: query
+    statement: >-
+      SELECT RAW n FROM default WHERE META().id LIKE "ccq3-%" ORDER BY v
+    expect_results: [1, 2, 3, 4, 5, 6, 7, 8]
+
+  - operation: query
+    statement: >-
+      SELECT RAW n FROM default WHERE META().id LIKE "ccq3-%" ORDER BY v DESC
+    expect_results: [8, 7, 6, 5, 4, 3, 2, 1]
+
+  # Numbers sort numerically, not lexically: 10 has to come after 9.
+  - operation: query
+    statement: >-
+      SELECT RAW x FROM default UNNEST [10, 9, 100] AS x
+      WHERE META().id = "ccq3-1" ORDER BY x
+    expect_results: [9, 10, 100]
+
+  # LIMIT and OFFSET apply after ordering.
+  - operation: query
+    statement: >-
+      SELECT RAW n FROM default WHERE META().id LIKE "ccq3-%" ORDER BY n LIMIT 3 OFFSET 2
+    expect_results: [3, 4, 5]
+
+  - operation: query
+    statement: >-
+      SELECT RAW n FROM default WHERE META().id LIKE "ccq3-%" ORDER BY n DESC LIMIT 2
+    expect_results: [8, 7]
+
+  # A secondary sort key breaks ties, and a descending first key does not reverse the second.
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3d-1", {"city": "Melbourne", "name": "Alice"})
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3d-2", {"city": "Sydney", "name": "Bob"})
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq3d-3", {"city": "Melbourne", "name": "Carol"})
+
+  - operation: query
+    statement: >-
+      SELECT name FROM default WHERE META().id LIKE "ccq3d-%"
+      ORDER BY city DESC, name ASC
+    expect_results:
+      - {name: Bob}
+      - {name: Alice}
+      - {name: Carol}
+
+  - operation: query
+    statement: >-
+      SELECT DISTINCT city FROM default WHERE META().id LIKE "ccq3d-%" ORDER BY city
+    expect_results:
+      - {city: Melbourne}
+      - {city: Sydney}
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccq3-%"
+    expect_mutation_count: 8

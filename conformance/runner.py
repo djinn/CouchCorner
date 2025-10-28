@@ -25,6 +25,7 @@ import yaml
 import comparator
 import memcached
 import normalise
+import query
 
 ROOT = Path(__file__).resolve().parent
 CASE_DIR = ROOT / "cases"
@@ -49,6 +50,7 @@ MUTATIONS = {
 DOCUMENT_OPS = MUTATIONS | {"get", "getk", "get_and_touch"}
 
 OPERATIONS = {
+    "query",
     "sleep",
     "noop",
     "version",
@@ -127,6 +129,9 @@ class StepResult:
     failures: list = field(default_factory=list)
     duration_ms: float = 0.0
     note: str = None
+    # Metrics are deliberately absent from `record`/`as_dict`: timings vary between runs and
+    # between servers, so they can only ever be asserted on the target, never compared.
+    metrics: dict = None
 
     def record(self):
         """The projection the differential comparator sees."""
@@ -419,6 +424,9 @@ class Executor:
         started = time.monotonic()
         operation = step["operation"]
 
+        if operation == "query":
+            return self.run_query(index, step)
+
         try:
             result = self.dispatch(index, step)
         except memcached.ProtocolError as error:
@@ -624,6 +632,35 @@ class Executor:
             result.value = decode_subdoc_value(operation, response.value)
         return result
 
+    def run_query(self, index, step):
+        result = StepResult(index=index, operation="query")
+
+        try:
+            status_code, body = self.client.execute(
+                step["statement"],
+                args=step.get("args"),
+                readonly=step.get("readonly"),
+                context=step.get("query_context"),
+                timeout=step.get("timeout"),
+            )
+        except query.QueryError as error:
+            raise Blocked(str(error))
+
+        if status_code == 200:
+            result.status = "SUCCESS"
+            result.value = body.get("results")
+            result.metrics = body.get("metrics") or {}
+            result.note = result.metrics.get("elapsedTime")
+        else:
+            error_body = (body.get("errors") or [{}])[0]
+            result.code = error_body.get("code")
+            # The error *text* is server-specific; the error *category* is not. Encoding the
+            # code in the status makes the comparator compare a category and ignore prose.
+            result.status = "ERROR_%s" % result.code
+            result.value = None
+
+        return result
+
     def run_pipeline(self, index, step):
         requests = []
         for request in step["requests"]:
@@ -717,6 +754,20 @@ class Executor:
         if step.get("expect_missing"):
             if result.status != "KEY_ENOENT":
                 fail("expected KEY_ENOENT, got %s" % result.status)
+
+        if "expect_results" in step and result.value != step["expect_results"]:
+            fail("results differ: expected %r, got %r" % (step["expect_results"], result.value))
+
+        if "expect_result_count" in step and len(result.value or []) != step["expect_result_count"]:
+            fail("expected %s results, got %s" % (step["expect_result_count"], len(result.value or [])))
+
+        if "expect_mutation_count" in step:
+            actual = (result.metrics or {}).get("mutationCount")
+            if actual != step["expect_mutation_count"]:
+                fail("expected mutationCount %s, got %s" % (step["expect_mutation_count"], actual))
+
+        if "expect_error_code" in step and result.code != step["expect_error_code"]:
+            fail("expected error code %s, got %s (%s)" % (step["expect_error_code"], result.code, result.status))
 
         if "expect" in step and result.value != step["expect"]:
             fail("document differs: expected %r, got %r" % (step["expect"], result.value))
@@ -906,6 +957,12 @@ def parse_endpoint(text):
     return text, 11210
 
 
+def parse_query_endpoint(value, kv_endpoint):
+    if value:
+        return parse_endpoint(value)
+    return kv_endpoint[0], 8093
+
+
 def connect(options, case):
     host, port = options.endpoint
     try:
@@ -924,6 +981,25 @@ def connect(options, case):
 # orchestration
 
 
+def uses_query_transport(case):
+    return any(step.get("operation") == "query" for step in case["steps"])
+
+
+def connect_transport(options, case):
+    if uses_query_transport(case):
+        host, port = options.query_endpoint
+        return query.Client(
+            host,
+            port,
+            options.user,
+            options.password,
+            timeout=options.timeout,
+            bucket=options.bucket,
+        )
+
+    return connect(options, case)
+
+
 def run_case(case, options):
     validate_case(case)
     if case.get("support") == "unsupported":
@@ -935,7 +1011,7 @@ def run_case(case, options):
         run.error = case.get("applicability_reason", "concerns internal architecture")
         return run
 
-    client = connect(options, case)
+    client = connect_transport(options, case)
     try:
         run = Executor(client, case, options).run()
     finally:
@@ -957,6 +1033,9 @@ def run_with_reference(case, options):
 
     reference_options = argparse.Namespace(**vars(options))
     reference_options.endpoint = options.reference
+    reference_options.query_endpoint = parse_query_endpoint(
+        os.environ.get("CC_REFERENCE_QUERY"), options.reference
+    )
     try:
         reference = run_case(case, reference_options)
     except Blocked as error:
@@ -1101,6 +1180,11 @@ def parse_args(argv):
         description="Run the CouchCorner compatibility cases against a Couchbase binary protocol server.",
     )
     parser.add_argument("--target", default="127.0.0.1:11210", help="target host:port")
+    parser.add_argument(
+        "--query-target",
+        default=os.environ.get("CC_QUERY_TARGET"),
+        help="SQL++ endpoint host:port (defaults to the target host on 8093)",
+    )
     parser.add_argument("--reference", default=os.environ.get("CC_REFERENCE"), help="reference host:port")
     parser.add_argument("--user", default=os.environ.get("CC_CONFORMANCE_USER", "application"))
     parser.add_argument(
@@ -1121,6 +1205,7 @@ def main(argv=None):
     options = parse_args(argv or sys.argv[1:])
     options.endpoint = parse_endpoint(options.target)
     options.reference = parse_endpoint(options.reference)
+    options.query_endpoint = parse_query_endpoint(options.query_target, options.endpoint)
 
     suites = set()
     for item in options.suite:

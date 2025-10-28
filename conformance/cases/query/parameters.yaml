@@ -1,0 +1,77 @@
+id: CC-QUERY-0002
+component: cc_sqlpp
+feature: statement_parameters
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+steps:
+  # Positional parameters, supplied as a JSON array.
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ($1, {"name": $2, "city": $3, "age": $4})
+    args: [ccq2-ada, Ada, Melbourne, 36]
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ($1, {"name": $2, "city": $3})
+    args: [ccq2-grace, Grace, Sydney]
+    expect_mutation_count: 1
+
+  # Named parameters, supplied as a JSON object, may be repeated and used in any order.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default
+      WHERE META().id LIKE "ccq2-%" AND city = $city AND name = $who
+    args: {who: Ada, city: Melbourne}
+    expect_results: [Ada]
+
+  # A parameter is a value. Text that looks like SQL stays text, and a parameter is never
+  # spliced into the statement.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id = $1
+    args: ["ccq2-ada'); DROP TABLE documents; --"]
+    expect_result_count: 0
+
+  # The collection is obviously still there, and still holds both documents.
+  - operation: query
+    statement: >-
+      SELECT RAW COUNT(*) FROM default WHERE META().id LIKE "ccq2-%"
+    expect_results: [2]
+
+  # A parameter used in a mutation's WHERE clause is bound, not interpolated.
+  - operation: query
+    statement: >-
+      UPDATE default SET age = $1 WHERE META().id = $2
+    args: [37, ccq2-ada]
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      SELECT RAW age FROM default WHERE META().id = "ccq2-ada"
+    expect_results: [37]
+
+  # A JSON null argument is a value, not an absent argument.
+  - operation: query
+    statement: >-
+      SELECT RAW $1 IS NULL FROM default WHERE META().id = "ccq2-ada"
+    args: [null]
+    expect_results: [true]
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccq2-%"
+    expect_mutation_count: 2

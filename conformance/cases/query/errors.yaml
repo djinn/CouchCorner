@@ -1,0 +1,59 @@
+id: CC-QUERY-0006
+component: cc_sqlpp
+feature: errors
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+# An error is reported as an error *category* (a numeric code), not as prose: a client must be
+# able to branch on the code without reading English.
+steps:
+  - operation: query
+    statement: SELECT name FROM default WHERE
+    expect_error_code: 1000
+
+  - operation: query
+    statement: SELECT name FROM default WHERE name =
+    expect_error_code: 1000
+
+  - operation: query
+    statement: SELECT name FROM no_such_keyspace
+    expect_error_code: 12003
+
+  # The statement is evaluated, so the division is reached; a statement with no matching row
+  # would never evaluate it and would legitimately succeed.
+  - operation: query
+    statement: SELECT RAW 1 / 0
+    expect_error_code: 1040
+
+  - operation: query
+    statement: SELECT NOSUCHFUNCTION(1)
+    expect_error_code: 1010
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq6-1", {"a": 1})
+    readonly: true
+    expect_error_code: 1040
+
+  # The refused mutation did not happen.
+  - operation: query
+    statement: >-
+      SELECT RAW META().id FROM default WHERE META().id = "ccq6-1"
+    expect_result_count: 0
+
+  # A query that fails does not poison the endpoint: the next request is served normally.
+  - operation: query
+    statement: SELECT RAW 2 + 2
+    expect_results: [4]

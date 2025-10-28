@@ -1,0 +1,104 @@
+id: CC-QUERY-0005
+component: cc_sqlpp
+feature: mutations
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+# Mutations are visible through the same keyspace reads, and through the KV path, because the
+# query layer writes through the KV layer rather than around it.
+steps:
+  - operation: query
+    statement: >-
+      INSERT INTO default (KEY, VALUE) VALUES
+      ("ccq5-1", {"name": "Ada", "balance": 100}),
+      ("ccq5-2", {"name": "Grace", "balance": 50})
+    expect_mutation_count: 2
+
+  - operation: query
+    statement: >-
+      SELECT name, balance FROM default WHERE META().id LIKE "ccq5-%" ORDER BY name
+    expect_results:
+      - {name: Ada, balance: 100}
+      - {name: Grace, balance: 50}
+
+  # INSERT does not overwrite. The second insert must fail as a whole and leave the document as
+  # it was.
+  - operation: query
+    statement: >-
+      INSERT INTO default (KEY, VALUE) VALUES ("ccq5-1", {"name": "Impostor"})
+    expect_error_code: 12009
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id = "ccq5-1"
+    expect_results: [Ada]
+
+  # UPSERT overwrites, and reports one mutation.
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ("ccq5-1", {"name": "Ada", "balance": 120})
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      SELECT RAW balance FROM default WHERE META().id = "ccq5-1"
+    expect_results: [120]
+
+  - operation: query
+    statement: >-
+      UPDATE default SET balance = balance + 10, status = "active"
+      WHERE META().id LIKE "ccq5-%" AND balance < 100
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      SELECT name, balance, status FROM default WHERE META().id LIKE "ccq5-%" ORDER BY name
+    expect_results:
+      - {name: Ada, balance: 120}
+      - {name: Grace, balance: 60, status: active}
+
+  # UNSET removes the named fields and nothing else.
+  - operation: query
+    statement: >-
+      UPDATE default SET touched = true UNSET status WHERE META().id = "ccq5-2"
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      SELECT touched FROM default WHERE META().id = "ccq5-2"
+    expect_results:
+      - {touched: true}
+
+  - operation: query
+    statement: >-
+      SELECT RAW balance FROM default WHERE META().id = "ccq5-2"
+    expect_results: [60]
+
+  # Deleting a document that is not there matches nothing: it is not an error.
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id = "ccq5-absent"
+    expect_mutation_count: 0
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccq5-%"
+    expect_mutation_count: 2
+
+  - operation: query
+    statement: >-
+      SELECT RAW META().id FROM default WHERE META().id LIKE "ccq5-%"
+    expect_result_count: 0
+

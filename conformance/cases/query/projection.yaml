@@ -1,0 +1,97 @@
+id: CC-QUERY-0001
+component: cc_sqlpp
+feature: projection_and_missing
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+# Every key in this case carries the `ccq1-` prefix and every statement filters on it, so the
+# case is independent of whatever else happens to be in the bucket.
+steps:
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ($1, $2)
+    args:
+      - ccq1-alice
+      - {name: Alice, age: 34, nickname: null, tags: [x, y]}
+    expect_result_count: 0
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES ($1, $2)
+    args:
+      - ccq1-bob
+      - {name: Bob, nickname: Bobby}
+    expect_result_count: 0
+
+  # A field that is absent from the document produces no key at all; a field whose value is
+  # JSON null produces the key with a null value. The two must not be conflated.
+  - operation: query
+    statement: >-
+      SELECT name, nickname, age FROM default
+      WHERE META().id LIKE "ccq1-%" ORDER BY name
+    expect_results:
+      - {name: Alice, nickname: null, age: 34}
+      - {name: Bob, nickname: Bobby}
+
+  # `SELECT RAW` yields the expression itself, not an object wrapping it.
+  - operation: query
+    statement: >-
+      SELECT RAW META().id FROM default
+      WHERE META().id LIKE "ccq1-%" ORDER BY META().id
+    expect_results: [ccq1-alice, ccq1-bob]
+
+  - operation: query
+    statement: >-
+      SELECT VALUE name FROM default
+      WHERE META().id LIKE "ccq1-%" ORDER BY name
+    expect_results: [Alice, Bob]
+
+  - operation: query
+    statement: >-
+      SELECT RAW tags FROM default WHERE META().id = "ccq1-alice"
+    expect_results: [[x, y]]
+
+  # A missing path in a predicate is not an error: the row simply does not match.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default
+      WHERE META().id LIKE "ccq1-%" AND age > 30
+    expect_results: [Alice]
+
+  # IS NULL and IS MISSING are different questions: `age` is absent from Bob, while Alice has a
+  # present `nickname` whose value is JSON null.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default
+      WHERE META().id LIKE "ccq1-%" AND nickname IS NULL
+    expect_results: [Alice]
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default
+      WHERE META().id LIKE "ccq1-%" AND age IS MISSING
+    expect_results: [Bob]
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccq1-%"
+    expect_mutation_count: 2
+
+  - operation: query
+    statement: >-
+      SELECT RAW META().id FROM default WHERE META().id LIKE "ccq1-%"
+    expect_result_count: 0
+
