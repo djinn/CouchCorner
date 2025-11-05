@@ -67,7 +67,7 @@ produce the same failure and the same cost (ADR 0009).
 | 11207 | KV over TLS | implemented |
 | 8091 | Management and discovery | implemented subset |
 | 18091 | Management over TLS | implemented |
-| 8093 | SQL++ query | implemented subset |
+| 8093 | SQL++ query | implemented for the P0/P1 grammar; verified by conformance `query/` |
 | 18093 | SQL++ query over TLS | implemented |
 | 9090 | Prometheus metrics | implemented |
 | 8094 | Search compatibility | excluded |
@@ -85,9 +85,14 @@ functions, CTEs.
 
 P2 (not implemented): user-defined functions.
 
-Grammar coverage is not semantic coverage. Each function in `cc_sqlpp` carries a
-`missing_policy` and `null_policy`, and a function is only listed as supported when the
-corresponding conformance cases pass.
+Grammar coverage is not semantic coverage. A function is listed as supported only because the
+conformance cases that exercise it pass; the registry in `CouchCorner.SQLPP.Functions` is the
+single list of what exists, and `mix test` fails if a registered function cannot compile.
+
+Evidence for this section: `apps/cc_sqlpp/test` (lexer, parser, function registry, executor
+against PostgreSQL, HTTP service over a real socket) and the `query/` conformance suite —
+projection of MISSING versus JSON null, parameters, ordering across types, aggregation, mutation
+and error categories.
 
 ## Durability
 

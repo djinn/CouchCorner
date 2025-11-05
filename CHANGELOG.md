@@ -22,6 +22,27 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   command line.
 - `scripts/kv_server.exs` starts the development KV endpoint used by the conformance suite.
 
+- `cc_sqlpp`: SQL++ lexer, recursive-descent parser, semantic resolver, compiler to parameterised
+  PostgreSQL SQL, function registry and executor. `SELECT`/`RAW`/`VALUE`/`DISTINCT`, `FROM` with
+  keyspaces, `UNNEST`, joins, `NEST`, subqueries and `LET`, `WHERE`, `GROUP BY`/`LETTING`/
+  `HAVING`, `ORDER BY`, `LIMIT`/`OFFSET`, `USE KEYS`, `INSERT`/`UPSERT` (one or several
+  `VALUES` rows), `UPDATE`/`UNSET`/`DELETE`, `CREATE`/`DROP INDEX`, `PREPARE`/`EXECUTE`/
+  `EXPLAIN` and `WITH`. MISSING is carried as SQL NULL and JSON null as `jsonb` `'null'`;
+  the SQL++ type order is defined once in `Functions.sort_terms/1` and shared by `ORDER BY`,
+  `MIN`/`MAX` and range comparisons.
+- `cc_sqlpp`: the query service on `8093` (and `18093` over TLS) — `POST`/`GET /query/service`
+  with form-encoded or JSON bodies, HTTP Basic authentication, `statement`, `args` (array,
+  object or JSON string), `timeout` in Couchbase duration syntax, `readonly`, `query_context`,
+  `client_context_id` and metrics. Prepared statements are cached by a bounded, expiring store
+  that keeps syntax and keyspaces, never a privilege.
+- `cc_core`: `CouchCorner.Core.HTTP`, a small HTTP/1.1 implementation for the gateway —
+  case-insensitive headers, `Content-Length` as the authority, chunked bodies refused,
+  keep-alive and a correct `Content-Length` on every response.
+- `conformance`: a `query` operation with an independent standard-library HTTP client
+  (`conformance/query.py`), `expect_results`, `expect_result_count`, `expect_mutation_count` and
+  `expect_error_code`, and six executable query cases covering projection of MISSING versus
+  null, parameters, ordering across types, aggregation, mutation and error categories.
+
 ### Fixed
 - SCRAM authentication now returns the server-final signature (`v=...`). Without it every
   conforming SCRAM client rejects the authentication; the Elixir test client had not verified
@@ -49,69 +70,7 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 - Expiration worker no longer deletes documents that were touched between the batch snapshot
   and the delete statement (compare-and-delete on `expires_at`).
 
-## 0.9.0 — 2026-11-28
-
-### Added
-- `cc_migration`: offline export/import with partitioned SHA-256 verification, durable
-  checkpoints and restart. `couchcorner migrate plan|start|status|verify`.
-- `cc_assessor`: static analysis for Java, Python, Node/TypeScript, Go and C#, workload
-  qualification and the readiness report schema from the specification.
-- `cc_cli`: single executable covering server, assessment, translation, migration,
-  compatibility and benchmark commands with documented exit codes.
-
-### Changed
-- The conformance suite moved to a standalone layout with no compile-time dependency on the
-  umbrella. `sources.lock.yaml` now pins the evaluated SDK commits.
-
-## 0.8.0 — 2026-09-19
-
-### Added
-- `cc_index`: index catalog, SQL++ `CREATE INDEX`/`DROP INDEX`, expression generation shared
-  with the query compiler, and index-invariance conformance runs.
-- `cc_consistency`: durable mutation tokens (bucket, vBucket, vBucket UUID, sequence),
-  request-plus/at-plus visibility and ambiguous-outcome classification.
-- `cc_telemetry`: Prometheus exposition at `:9090/metrics`, including the query latency
-  decomposition (parse, compile, acquire, execute, encode).
-
-### Fixed
-- Prepared statement cache is now keyed by namespace and role set, closing a privilege
-  escalation path where a plan compiled under one collection grant was reused under another.
-
-## 0.7.0 — 2026-07-31
-
-### Added
-- `cc_protocol`: flexible framing (magic `0x08`/`0x18`), framing extras (barrier, durability
-  requirement, impersonation), response framing extras for server duration.
-- Durability levels on writes; unsupported levels fail explicitly.
-- `GET_CLUSTER_CONFIG`, `GET_ERROR_MAP`, `GET_COLLECTIONS_MANIFEST`, `COLLECTIONS_GET_CID`,
-  `GET_RANDOM_KEY`, `OBSERVE_SEQNO`.
-
-### Changed
-- Frame decoding is incremental and bounded per connection; a malformed body length tears down
-  only the offending connection.
-
-## 0.6.0 — 2026-05-22
-
-### Added
-- `cc_sqlpp`: SQL++ parser (recursive descent with a Pratt expression parser), semantic
-  resolver, MISSING/NULL type discipline and compiler to parameterised PostgreSQL SQL.
-- Query service on `8093` (`POST /query/service`) with prepared statements, named/positional
-  parameters, `query_context`, timeouts and cancellation.
-- `cc_management`: `/pools`, `/pools/default`, bucket and collection manifests, scope and
-  collection management, RBAC endpoints, index metadata.
-
-### Fixed
-- `IS MISSING` no longer compiles to `IS NULL`; the compiler emits a presence predicate.
-
-## 0.5.0 — 2026-03-08
-
-### Added
-- Subdocument engine: get, exists, get_count, dict add/upsert, replace, remove, array push
-  first/last, array insert, array add unique, counter, multi-path lookup and mutation.
-- Subdocument paths with escaped identifiers, array indices and validation.
-- Atomic multi-path mutation under a single row lock.
-
-## 0.4.0 — 2025-12-14
+## 0.4.0 — 2025-10-20
 
 ### Added
 - Collections: scope/collection catalog, manifest revisions, collection ID resolution, path
@@ -155,3 +114,71 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 ### Notes
 - First commit was the specification, not code. The conformance suite was required to run
   against a pinned reference server before the first production feature was written.
+
+## Planned releases
+
+The blocks below were written when the layers were scoped, and they are kept as the intended
+contents of each release. They move up into the released history as the layer closes with
+executable evidence; a claim here is not a claim about `main`.
+
+### 0.9.0 (planned)
+
+### Added
+- `cc_migration`: offline export/import with partitioned SHA-256 verification, durable
+  checkpoints and restart. `couchcorner migrate plan|start|status|verify`.
+- `cc_assessor`: static analysis for Java, Python, Node/TypeScript, Go and C#, workload
+  qualification and the readiness report schema from the specification.
+- `cc_cli`: single executable covering server, assessment, translation, migration,
+  compatibility and benchmark commands with documented exit codes.
+
+### Changed
+- The conformance suite moved to a standalone layout with no compile-time dependency on the
+  umbrella. `sources.lock.yaml` now pins the evaluated SDK commits.
+
+### 0.8.0 (planned)
+
+### Added
+- `cc_index`: index catalog, SQL++ `CREATE INDEX`/`DROP INDEX`, expression generation shared
+  with the query compiler, and index-invariance conformance runs.
+- `cc_consistency`: durable mutation tokens (bucket, vBucket, vBucket UUID, sequence),
+  request-plus/at-plus visibility and ambiguous-outcome classification.
+- `cc_telemetry`: Prometheus exposition at `:9090/metrics`, including the query latency
+  decomposition (parse, compile, acquire, execute, encode).
+
+### Fixed
+- Prepared statement cache is now keyed by namespace and role set, closing a privilege
+  escalation path where a plan compiled under one collection grant was reused under another.
+
+### 0.7.0 (planned)
+
+### Added
+- `cc_protocol`: flexible framing (magic `0x08`/`0x18`), framing extras (barrier, durability
+  requirement, impersonation), response framing extras for server duration.
+- Durability levels on writes; unsupported levels fail explicitly.
+- `GET_CLUSTER_CONFIG`, `GET_ERROR_MAP`, `GET_COLLECTIONS_MANIFEST`, `COLLECTIONS_GET_CID`,
+  `GET_RANDOM_KEY`, `OBSERVE_SEQNO`.
+
+### Changed
+- Frame decoding is incremental and bounded per connection; a malformed body length tears down
+  only the offending connection.
+
+### 0.6.0 (planned)
+
+### Added
+- `cc_sqlpp`: SQL++ parser (recursive descent with a Pratt expression parser), semantic
+  resolver, MISSING/NULL type discipline and compiler to parameterised PostgreSQL SQL.
+- Query service on `8093` (`POST /query/service`) with prepared statements, named/positional
+  parameters, `query_context`, timeouts and cancellation.
+- `cc_management`: `/pools`, `/pools/default`, bucket and collection manifests, scope and
+  collection management, RBAC endpoints, index metadata.
+
+### Fixed
+- `IS MISSING` no longer compiles to `IS NULL`; the compiler emits a presence predicate.
+
+### 0.5.0 (planned)
+
+### Added
+- Subdocument engine: get, exists, get_count, dict add/upsert, replace, remove, array push
+  first/last, array insert, array add unique, counter, multi-path lookup and mutation.
+- Subdocument paths with escaped identifiers, array indices and validation.
+- Atomic multi-path mutation under a single row lock.

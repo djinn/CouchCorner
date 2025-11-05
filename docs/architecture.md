@@ -70,17 +70,22 @@ GenServer per document.
 ```
 POST /query/service
   ──► request validation (bounded body, allowed parameters)
-  ──► cc_sqlpp.Lexer  (NimbleParsec, positions reserved)
+  ──► cc_sqlpp.Lexer  (hand-written, total: :eof or a positioned error)
   ──► cc_sqlpp.Parser (recursive descent + Pratt)
   ──► cc_sqlpp.Semantic (namespaces, parameters, MISSING/NULL, authorisation)
   ──► cc_sqlpp.Compiler (parameterised SQL; identifiers from the catalog)
   ──► storage query pool, statement timeout, cancellation token
-  ──► result shaping (bounded) ──► response encoder
+  ──► result shaping (jsonb rows to JSON values) ──► response encoder
 ```
 
-PostgreSQL performs filtering, joins, grouping, ordering and aggregation. Elixir never
-materialises an unbounded result set: rows are streamed through `DBConnection` with a bounded
-chunk size, and the encoder emits JSON incrementally.
+PostgreSQL performs filtering, joins, grouping, ordering and aggregation; Elixir only shapes the
+rows into JSON objects. Mutations are compiled to a `SELECT` of affected keys and then written
+through `cc_kv`, so CAS allocation and the mutation journal keep one implementation.
+
+A statement's result is materialised before it is encoded, so `LIMIT` is the only bound on how
+many rows a client can ask for. A configurable memory quota for the query service is not yet
+implemented; it is tracked with the operational work in L13 and is the reason the query endpoint
+is not advertised as multi-tenant until it exists.
 
 ## Storage model
 

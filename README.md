@@ -28,7 +28,7 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Differential run against Couchbase 7.6 | Harness ready; no pinned reference in CI | `conformance/README.md`, SPECS section 30 |
 | Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
 | Subdocument single and multi-path | Implemented | `apps/cc_kv/test/couchcorner/kv/subdoc_test.exs`, conformance `subdocument/` |
-| SQL++ lexer/parser/compiler | Not implemented | roadmap L9 |
+| SQL++ lexer, parser, compiler, executor and `8093` query service | Implemented | `apps/cc_sqlpp/test`, conformance `query/` |
 | Secondary indexes | Not implemented | roadmap L10 |
 | Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |
 | Offline migration + verification | Not implemented | roadmap L12 |

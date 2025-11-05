@@ -15,10 +15,10 @@ by an executable test, not by code review alone. This file records the order and
 | L7 | `cc_protocol` sessions | Socket-level HELLO/SASL/CRUD with standard and flexible framing; official SDK bootstrap still needs the management config endpoint | 2025-06 (partial) |
 | L7.5 | `conformance` harness | Runner, self-tested oracle, isolation check and an executable corpus; a differential run needs a pinned reference | 2025-07 |
 | L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2025-08 |
-| L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2026-05 |
-| L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2026-09 |
-| L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2026-09 |
-| L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | 2026-11 |
+| L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2025-10 |
+| L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | planned |
+| L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | planned |
+| L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | planned |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
 
 ## What each layer taught us
@@ -106,10 +106,31 @@ The reference semantics that surprised us: a counter at a missing path creates t
 parent exists, zero and non-integer deltas are rejected rather than treated as no-ops, and int64
 overflow is an error, not a wrap.
 
-**L9 - SQL++.** MISSING is not NULL. Roughly a third of the compiler's complexity is presence
-tracking, and the first generated-SQL prototype was wrong for `WHERE c.missing IS MISSING`
-because PostgreSQL's `->` returns SQL NULL for both absent keys and JSON null. Presence is now
-an explicit `?` predicate, and projection builds objects only for present fields.
+**L9 - SQL++.** MISSING is not NULL, but the fix was smaller than expected. PostgreSQL's `->`
+already returns SQL NULL for an absent key and `jsonb` `'null'` for a key whose value is JSON
+null, so no sentinel was needed; what was needed was to stop treating the two as interchangeable.
+`IS NULL` had to become `IS NOT NULL AND jsonb_typeof(x) = 'null'`, projection had to omit SQL
+NULL fields instead of rendering them, and every comparison had to be wrapped so that a JSON null
+operand yields NULL rather than false. That wrapper is the difference between "Carol has no
+nickname" and "Carol has a nickname that is null", and it is visible on every query.
+
+Three more things were learned from cases rather than from the grammar:
+
+* The SQL++ type order has to be one definition. `ORDER BY`, `MIN`/`MAX` and range comparisons
+  each needed it, and the first range comparison compared type ranks with `>=`, so `3 >= 3`
+  (equal rank, different type) matched before the same-type comparison ran. Ranking compares
+  strictly; only then does the type-specific comparison decide.
+* A predicate is a value. `SELECT RAW $1 IS NULL` is how a client asks whether an optional
+  argument was supplied; the first compiler refused it as "a comparison that is not a
+  predicate". Predicates in a value position now produce a JSON boolean, and an undecided one
+  produces null.
+* Aggregates skip JSON null as well as MISSING. The first `MIN` over `[3, "a", null]` returned
+  null, which is the one answer that is never useful.
+
+Two details cost a debugging session each. `SELECT DISTINCT city ... ORDER BY city` is rejected
+by PostgreSQL unless the sort expression is in the select list, so the compiler wraps the query
+and orders on `q.result -> 'field'`. And mutations that write through `cc_kv` must select
+`cas::text`: Postgrex decodes NUMERIC as `Decimal`, and the CAS allocator takes an integer.
 
 **L10 - indexes.** `CREATE INDEX` succeeding proves nothing. Certification requires the same
 rows, same order and same duplicates before and after each index lifecycle step.
