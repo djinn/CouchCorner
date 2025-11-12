@@ -26,6 +26,9 @@ config :cc_auth,
   allow_insecure_plain: false
 
 config :cc_sqlpp,
+  # `cc_index` depends on this compiler for expression generation; the dependency is resolved
+  # at runtime so that it stays one-directional.
+  index_manager: CouchCorner.Index,
   max_concurrent_queries: 64,
   default_timeout_ms: 75_000,
   prepared_cache_size: 1_000
