@@ -38,13 +38,13 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
   def value({:literal, nil}, _scope, state), do: {"'null'::jsonb", state}
 
   def value({:literal, value}, _scope, state) when is_boolean(value),
-    do: {"to_jsonb(#{value})", state}
+    do: {"cc_system.cc_jsonb(#{value})", state}
 
   def value({:literal, value}, _scope, state) when is_number(value),
-    do: {"to_jsonb(#{value})", state}
+    do: {"cc_system.cc_jsonb(#{value})", state}
 
   def value({:literal, value}, _scope, state) when is_binary(value),
-    do: {"to_jsonb(#{quote_string(value)}::text)", state}
+    do: {"cc_system.cc_jsonb(#{quote_string(value)}::text)", state}
 
   def value({:param, param}, _scope, state) do
     {placeholder, state} = add_param(param, state)
@@ -74,7 +74,7 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
 
   def value({:unary, :neg, inner}, scope, state) do
     {inner_sql, state} = value(inner, scope, state)
-    {"to_jsonb(-#{number(inner_sql)})", state}
+    {"cc_system.cc_jsonb(-#{number(inner_sql)})", state}
   end
 
   def value({:unary, :pos, inner}, scope, state), do: value(inner, scope, state)
@@ -88,7 +88,7 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
   def value({:binary, :concat, left, right}, scope, state) do
     {left_sql, state} = value(left, scope, state)
     {right_sql, state} = value(right, scope, state)
-    {"to_jsonb((#{text(left_sql)}) || (#{text(right_sql)}))", state}
+    {"cc_system.cc_jsonb((#{text(left_sql)}) || (#{text(right_sql)}))", state}
   end
 
   # In SQL++ a predicate is a value: `SELECT RAW (1 = 1)` returns `true`, and `$x IS NULL` is a
@@ -208,7 +208,7 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
   def predicate({:binary, op, left, right}, scope, state) when op in @comparisons do
     {left_sql, state} = value(left, scope, state)
     {right_sql, state} = value(right, scope, state)
-    {comparison(op, left_sql, right_sql), state}
+    {filter_comparison(op, left_sql, right_sql), state}
   end
 
   def predicate({:is, kind, inner, negate}, scope, state) do
@@ -300,10 +300,28 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
     {Enum.map(Functions.sort_terms(sql), &{&1, :asc}), state}
   end
 
+  defp predicate_value({:binary, op, left, right}, scope, state) when op in @comparisons do
+    {left_sql, state} = value(left, scope, state)
+    {right_sql, state} = value(right, scope, state)
+    {"cc_system.cc_jsonb(#{comparison(op, left_sql, right_sql)})", state}
+  end
+
   defp predicate_value(ast, scope, state) do
     {sql, state} = predicate(ast, scope, state)
-    {"to_jsonb(#{sql})", state}
+    {"cc_system.cc_jsonb(#{sql})", state}
   end
+
+  # In a *filter* only truth matters, so an equality may travel with a redundant, sargable copy
+  # of itself: `(exact) AND (left = right)`. The copy is false or NULL whenever the exact form
+  # is NULL (a JSON null operand), and NULL is not true, so no row is gained or lost. PostgreSQL
+  # can then use an expression index for the plain equality, which it could never do through the
+  # CASE wrapper around the exact form. This is deliberately not done in a value position, where
+  # the difference between false and null is visible.
+  defp filter_comparison(:eq, left, right) do
+    "(#{comparison(:eq, left, right)} AND (#{left} = #{right}))"
+  end
+
+  defp filter_comparison(op, left, right), do: comparison(op, left, right)
 
   @doc "JSONB boolean truth test: only the boolean true is true."
   @spec truthy(String.t()) :: String.t()
@@ -340,10 +358,16 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
   defp is_null(sql), do: "(#{sql} IS NOT NULL AND jsonb_typeof(#{sql}) = 'null')"
 
   defp same_type_compare(operator, left, right, rank) do
+    # Both sides have the same rank here, so each branch is guarded by `jsonb_typeof` as well:
+    # PostgreSQL may evaluate any branch of an OR, and a cast that only makes sense for one type
+    # would otherwise raise on a row of another type. The guard makes the cast unreachable
+    # rather than merely unlikely.
     Enum.join(
       [
-        "((#{rank}) = 2 AND ((#{text(left)})::boolean #{operator} (#{text(right)})::boolean))",
-        "((#{rank}) = 3 AND (#{number(left)} #{operator} #{number(right)}))",
+        "((#{rank}) = 2 AND (CASE WHEN jsonb_typeof(#{left}) = 'boolean' AND jsonb_typeof(#{right}) = 'boolean' " <>
+          "THEN (#{text(left)})::boolean #{operator} (#{text(right)})::boolean ELSE FALSE END))",
+        "((#{rank}) = 3 AND (CASE WHEN jsonb_typeof(#{left}) = 'number' AND jsonb_typeof(#{right}) = 'number' " <>
+          "THEN #{number(left)} #{operator} #{number(right)} ELSE FALSE END))",
         "((#{rank}) = 4 AND (#{text(left)} COLLATE \"C\" #{operator} #{text(right)} COLLATE \"C\"))",
         "((#{rank}) IN (5, 6) AND ((#{left})::text #{operator} (#{right})::text))"
       ],
@@ -353,12 +377,14 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
 
   @doc "Meta accessor SQL for a document reference (`d0`)."
   @spec meta_sql(String.t(), atom()) :: String.t()
-  def meta_sql(reference, :id), do: "to_jsonb(convert_from(#{reference}.document_key, 'UTF8'))"
-  def meta_sql(reference, :cas), do: "to_jsonb(#{reference}.cas)"
-  def meta_sql(reference, :flags), do: "to_jsonb(#{reference}.flags)"
+  def meta_sql(reference, :id),
+    do: "cc_system.cc_jsonb(convert_from(#{reference}.document_key, 'UTF8'))"
+
+  def meta_sql(reference, :cas), do: "cc_system.cc_jsonb(#{reference}.cas)"
+  def meta_sql(reference, :flags), do: "cc_system.cc_jsonb(#{reference}.flags)"
 
   def meta_sql(reference, :expiry) do
-    "coalesce(to_jsonb(extract(epoch FROM #{reference}.expires_at)::bigint), 'null'::jsonb)"
+    "coalesce(cc_system.cc_jsonb(extract(epoch FROM #{reference}.expires_at)::bigint), 'null'::jsonb)"
   end
 
   def meta_sql(_reference, :type), do: "'\"json\"'::jsonb"
@@ -447,11 +473,11 @@ defmodule CouchCorner.SQLPP.Compiler.Expressions do
 
   defp arithmetic(op, left, right) do
     case op do
-      :add -> "to_jsonb(trim_scale(#{number(left)} + #{number(right)}))"
-      :sub -> "to_jsonb(trim_scale(#{number(left)} - #{number(right)}))"
-      :mul -> "to_jsonb(trim_scale(#{number(left)} * #{number(right)}))"
-      :div -> "to_jsonb(trim_scale(#{number(left)} / #{number(right)}))"
-      :mod -> "to_jsonb(trim_scale(mod(#{number(left)}, #{number(right)})))"
+      :add -> "cc_system.cc_jsonb(trim_scale(#{number(left)} + #{number(right)}))"
+      :sub -> "cc_system.cc_jsonb(trim_scale(#{number(left)} - #{number(right)}))"
+      :mul -> "cc_system.cc_jsonb(trim_scale(#{number(left)} * #{number(right)}))"
+      :div -> "cc_system.cc_jsonb(trim_scale(#{number(left)} / #{number(right)}))"
+      :mod -> "cc_system.cc_jsonb(trim_scale(mod(#{number(left)}, #{number(right)})))"
     end
   end
 

@@ -16,7 +16,7 @@ by an executable test, not by code review alone. This file records the order and
 | L7.5 | `conformance` harness | Runner, self-tested oracle, isolation check and an executable corpus; a differential run needs a pinned reference | 2025-07 |
 | L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2025-08 |
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2025-10 |
-| L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | planned |
+| L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2025-11 |
 | L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | planned |
 | L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | planned |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
@@ -132,8 +132,28 @@ by PostgreSQL unless the sort expression is in the select list, so the compiler 
 and orders on `q.result -> 'field'`. And mutations that write through `cc_kv` must select
 `cas::text`: Postgrex decodes NUMERIC as `Decimal`, and the CAS allocator takes an integer.
 
-**L10 - indexes.** `CREATE INDEX` succeeding proves nothing. Certification requires the same
-rows, same order and same duplicates before and after each index lifecycle step.
+**L10 - indexes.** `CREATE INDEX` succeeding proves nothing, so the exit condition is a sequence
+of identical answers: before the index exists, with it online, after a mutation that moves a
+document between indexed values, and after it is dropped. That sequence found two problems a
+single "create succeeded" test never would.
+
+The first is that an index expression is a SQL++ expression, so it has to come from the same
+generator as the queries. Generating it anywhere else is not a shortcut, it is a second dialect
+that looks right in the catalog and never matches. `cc_index` therefore depends on the compiler
+rather than the other way round, and `cc_sqlpp` reaches the index manager through configuration.
+
+The second is immutability. PostgreSQL marks `to_jsonb(anyelement)` STABLE, so a partial index
+predicate containing a literal -- which is most useful predicates -- is rejected outright. The
+fix is a one-line `IMMUTABLE` wrapper for the types the compiler actually produces, not a
+reimplementation of literal rendering. The same detour exposed a real query bug: the numeric
+branch of a type-ordered comparison was cast for rows whose value was a string, which raised
+`invalid_text_representation`; every branch is now guarded by `jsonb_typeof`, because PostgreSQL
+may evaluate any branch of an `OR`.
+
+The partitioned table shaped the build. A partitioned index cannot be created concurrently in one
+statement, so it is built per partition, created `ON ONLY` on the parent, and the partitions are
+attached. Reading the attached set first makes an interrupted build resumable instead of
+permanently stuck on "partition already attached".
 
 ## Next
 

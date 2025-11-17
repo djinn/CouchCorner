@@ -293,4 +293,13 @@ defmodule CouchCorner.SQLPP.ExecutorTest do
     assert result.metrics["resultCount"] == 4
     assert result.metrics["elapsedTime"] =~ ~r/^\d+(\.\d+)?(µs|ms|s)$/
   end
+
+  test "a range comparison with a value of another type follows the type order" do
+    # Dan's age is the string "unknown". A string sorts above a number in SQL++, so the row
+    # matches -- but the comparison must not try to read the string as a number on the way:
+    # PostgreSQL may evaluate any branch of an OR, so the numeric cast is guarded, not merely
+    # unlikely to run.
+    assert query!(~s|SELECT RAW name FROM default WHERE age > 30 ORDER BY name|) == ["Alice", "Dan"]
+    assert query!(~s|SELECT RAW name FROM default WHERE age > 100000 ORDER BY name|) == ["Dan"]
+  end
 end

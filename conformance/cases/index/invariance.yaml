@@ -1,0 +1,143 @@
+id: CC-INDEX-0001
+component: cc_index
+feature: index_invariance
+priority: P0
+
+provenance:
+  type: independently_authored
+  license: Apache-2.0
+
+requirements:
+  compatibility_level: C2
+  reference_version: "7.6"
+
+setup:
+  bucket: default
+  scope: _default
+  collection: _default
+
+# SPECS 31.4: an index is not supported because CREATE INDEX succeeded. The same statements are
+# executed before the index exists, while it is online, after a representative mutation, and
+# again after the index is dropped. Every result must be identical except where the data itself
+# changed -- an index that alters an answer is a correctness bug, not a performance regression.
+steps:
+  - operation: query
+    statement: >-
+      UPSERT INTO default (KEY, VALUE) VALUES
+      ("ccidx-1", {"name": "Ada", "city": "Melbourne", "age": 36}),
+      ("ccidx-2", {"name": "Grace", "city": "Sydney", "age": 45}),
+      ("ccidx-3", {"name": "Katherine", "city": "Melbourne", "age": 29}),
+      ("ccidx-4", {"name": "Anon", "city": "Hobart"})
+    expect_mutation_count: 4
+
+  - operation: query
+    statement: >-
+      SELECT name, age FROM default WHERE META().id LIKE "ccidx-%" AND city = "Melbourne"
+      ORDER BY name
+    expect_results:
+      - {name: Ada, age: 36}
+      - {name: Katherine, age: 29}
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id LIKE "ccidx-%" AND age > 30 ORDER BY name
+    expect_results: [Ada, Grace]
+
+  - operation: query
+    statement: >-
+      SELECT city, COUNT(*) AS residents FROM default
+      WHERE META().id LIKE "ccidx-%" GROUP BY city ORDER BY city
+    expect_results:
+      - {city: Hobart, residents: 1}
+      - {city: Melbourne, residents: 2}
+      - {city: Sydney, residents: 1}
+
+  # A prefix that will not match any of these documents proves the predicates are selective.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id LIKE "ccidx-none-%" AND city = "Melbourne"
+    expect_result_count: 0
+
+  - operation: query
+    statement: >-
+      CREATE INDEX ccidx_by_city ON default (city)
+    expect_result_count: 0
+
+  # Same three statements, with the index online.
+  - operation: query
+    statement: >-
+      SELECT name, age FROM default WHERE META().id LIKE "ccidx-%" AND city = "Melbourne"
+      ORDER BY name
+    expect_results:
+      - {name: Ada, age: 36}
+      - {name: Katherine, age: 29}
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id LIKE "ccidx-%" AND age > 30 ORDER BY name
+    expect_results: [Ada, Grace]
+
+  - operation: query
+    statement: >-
+      SELECT city, COUNT(*) AS residents FROM default
+      WHERE META().id LIKE "ccidx-%" GROUP BY city ORDER BY city
+    expect_results:
+      - {city: Hobart, residents: 1}
+      - {city: Melbourne, residents: 2}
+      - {city: Sydney, residents: 1}
+
+  # A mutation that moves a document between the indexed values must be visible immediately.
+  - operation: query
+    statement: >-
+      UPDATE default SET city = "Melbourne" WHERE META().id = "ccidx-2"
+    expect_mutation_count: 1
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id LIKE "ccidx-%" AND city = "Melbourne"
+      ORDER BY name
+    expect_results: [Ada, Grace, Katherine]
+
+  # Index metadata is visible while the index exists, and gone when it is dropped.
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id = "ccidx-1"
+    expect_results: [Ada]
+
+  - operation: query
+    statement: >-
+      DROP INDEX default.ccidx_by_city
+    expect_result_count: 0
+
+  - operation: query
+    statement: >-
+      SELECT RAW name FROM default WHERE META().id LIKE "ccidx-%" AND city = "Melbourne"
+      ORDER BY name
+    expect_results: [Ada, Grace, Katherine]
+
+  # Dropping an index that does not exist is an error, not a silent success.
+  - operation: query
+    statement: >-
+      DROP INDEX default.ccidx_by_city
+    expect_error_code: 12016
+
+  - operation: query
+    statement: >-
+      CREATE INDEX ccidx_by_city ON default (city)
+    expect_result_count: 0
+
+  # Creating the same index name twice is refused rather than replacing the first definition.
+  - operation: query
+    statement: >-
+      CREATE INDEX ccidx_by_city ON default (age)
+    expect_error_code: 12017
+
+  - operation: query
+    statement: >-
+      DROP INDEX default.ccidx_by_city
+    expect_result_count: 0
+
+  - operation: query
+    statement: >-
+      DELETE FROM default WHERE META().id LIKE "ccidx-%"
+    expect_mutation_count: 4

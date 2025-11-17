@@ -41,7 +41,7 @@ passing.
 | C0 | SDK connects and bootstraps | demonstrated for Python, Java, Node, Go |
 | C1 | Basic KV | demonstrated |
 | C2 | CAS, TTL, collections, subdocuments | demonstrated |
-| C3 | Core SQL++ and secondary indexes | demonstrated for the P0 grammar |
+| C3 | Core SQL++ and secondary indexes | demonstrated for the P0 grammar; index invariance covered by `index/` |
 | C4 | Certified enterprise workload | requires a design partner workload |
 | C5 | Online migration and HA qualification | open |
 | C6 | Transactions and replication compatibility | not implemented |

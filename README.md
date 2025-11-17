@@ -29,7 +29,7 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
 | Subdocument single and multi-path | Implemented | `apps/cc_kv/test/couchcorner/kv/subdoc_test.exs`, conformance `subdocument/` |
 | SQL++ lexer, parser, compiler, executor and `8093` query service | Implemented | `apps/cc_sqlpp/test`, conformance `query/` |
-| Secondary indexes | Not implemented | roadmap L10 |
+| Secondary indexes: catalog, build states, per-partition concurrent builds, index invariance | Implemented | `apps/cc_index/test`, conformance `index/` |
 | Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |
 | Offline migration + verification | Not implemented | roadmap L12 |
 | Assessor (static + workload qualification) | Not implemented | roadmap L12 |

@@ -35,7 +35,11 @@ defmodule CouchCorner.SQLPP.Functions do
     %{
       "LOWER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "lower") end},
       "UPPER" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "upper") end},
-      "LENGTH" => %{arity: 1, category: :string, sql: &"to_jsonb(char_length(#{txt(hd(&1))}))"},
+      "LENGTH" => %{
+        arity: 1,
+        category: :string,
+        sql: &"cc_system.cc_jsonb(char_length(#{txt(hd(&1))}))"
+      },
       "TRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "btrim") end},
       "LTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "ltrim") end},
       "RTRIM" => %{arity: 1, category: :string, sql: fn [value] -> str1(value, "rtrim") end},
@@ -44,10 +48,10 @@ defmodule CouchCorner.SQLPP.Functions do
         category: :string,
         sql: fn
           [value, start] ->
-            "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1))"
+            "cc_system.cc_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1))"
 
           [value, start, len] ->
-            "to_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1, (#{num(len)})::int))"
+            "cc_system.cc_jsonb(substr(#{txt(value)}, (#{num(start)})::int + 1, (#{num(len)})::int))"
 
           args ->
             raise ArgumentError, "SUBSTR/1 with #{length(args)} arguments"
@@ -57,36 +61,61 @@ defmodule CouchCorner.SQLPP.Functions do
         arity: 3,
         category: :string,
         sql: fn [value, find, replacement] ->
-          "to_jsonb(replace(#{txt(value)}, #{txt(find)}, #{txt(replacement)}))"
+          "cc_system.cc_jsonb(replace(#{txt(value)}, #{txt(find)}, #{txt(replacement)}))"
         end
       },
       "CONTAINS" => %{
         arity: 2,
         category: :string,
-        sql: fn [value, needle] -> "to_jsonb(position(#{txt(needle)} in #{txt(value)}) > 0)" end
+        sql: fn [value, needle] ->
+          "cc_system.cc_jsonb(position(#{txt(needle)} in #{txt(value)}) > 0)"
+        end
       },
-      "TOSTRING" => %{arity: 1, category: :string, sql: fn [value] -> "to_jsonb(#{txt(value)})" end},
-      "ABS" => %{arity: 1, category: :number, sql: &"to_jsonb(abs(#{num(hd(&1))}))"},
-      "CEIL" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(ceil(#{num(hd(&1))})))"},
-      "FLOOR" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(floor(#{num(hd(&1))})))"},
+      "TOSTRING" => %{
+        arity: 1,
+        category: :string,
+        sql: fn [value] -> "cc_system.cc_jsonb(#{txt(value)})" end
+      },
+      "ABS" => %{arity: 1, category: :number, sql: &"cc_system.cc_jsonb(abs(#{num(hd(&1))}))"},
+      "CEIL" => %{
+        arity: 1,
+        category: :number,
+        sql: &"cc_system.cc_jsonb(trim_scale(ceil(#{num(hd(&1))})))"
+      },
+      "FLOOR" => %{
+        arity: 1,
+        category: :number,
+        sql: &"cc_system.cc_jsonb(trim_scale(floor(#{num(hd(&1))})))"
+      },
       "ROUND" => %{
         arity: :variadic,
         category: :number,
         sql: fn
-          [value] -> "to_jsonb(trim_scale(round(#{num(value)})))"
-          [value, digits] -> "to_jsonb(trim_scale(round(#{num(value)}, (#{num(digits)})::int)))"
+          [value] ->
+            "cc_system.cc_jsonb(trim_scale(round(#{num(value)})))"
+
+          [value, digits] ->
+            "cc_system.cc_jsonb(trim_scale(round(#{num(value)}, (#{num(digits)})::int)))"
         end
       },
-      "TRUNC" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(trunc(#{num(hd(&1))})))"},
-      "SQRT" => %{arity: 1, category: :number, sql: &"to_jsonb(trim_scale(sqrt(#{num(hd(&1))})))"},
+      "TRUNC" => %{
+        arity: 1,
+        category: :number,
+        sql: &"cc_system.cc_jsonb(trim_scale(trunc(#{num(hd(&1))})))"
+      },
+      "SQRT" => %{
+        arity: 1,
+        category: :number,
+        sql: &"cc_system.cc_jsonb(trim_scale(sqrt(#{num(hd(&1))})))"
+      },
       "POWER" => %{
         arity: 2,
         category: :number,
         sql: fn [base, exponent] ->
-          "to_jsonb(trim_scale(power(#{num(base)}, #{num(exponent)})))"
+          "cc_system.cc_jsonb(trim_scale(power(#{num(base)}, #{num(exponent)})))"
         end
       },
-      "SIGN" => %{arity: 1, category: :number, sql: &"to_jsonb(sign(#{num(hd(&1))}))"},
+      "SIGN" => %{arity: 1, category: :number, sql: &"cc_system.cc_jsonb(sign(#{num(hd(&1))}))"},
       "TONUMBER" => %{arity: 1, category: :number, sql: &safe_number(hd(&1))},
       "IFNULL" => %{arity: 2, category: :conditional, sql: &if_null(&1)},
       "IFMISSING" => %{arity: 2, category: :conditional, sql: &if_missing(&1)},
@@ -94,11 +123,15 @@ defmodule CouchCorner.SQLPP.Functions do
       "NULLIF" => %{arity: 2, category: :conditional, sql: &null_if(&1)},
       "MISSINGIF" => %{arity: 2, category: :conditional, sql: &missing_if(&1)},
       "COALESCE" => %{arity: :variadic, category: :conditional, sql: &coalesce(&1)},
-      "TOTYPE" => %{arity: 1, category: :conditional, sql: &"to_jsonb(#{type_name(hd(&1))})"},
+      "TOTYPE" => %{
+        arity: 1,
+        category: :conditional,
+        sql: &"cc_system.cc_jsonb(#{type_name(hd(&1))})"
+      },
       "ARRAY_LENGTH" => %{
         arity: 1,
         category: :array,
-        sql: &"to_jsonb(jsonb_array_length(#{hd(&1)}))"
+        sql: &"cc_system.cc_jsonb(jsonb_array_length(#{hd(&1)}))"
       },
       "ARRAY_APPEND" => %{
         arity: 2,
@@ -113,35 +146,41 @@ defmodule CouchCorner.SQLPP.Functions do
       "ARRAY_CONTAINS" => %{
         arity: 2,
         category: :array,
-        sql: fn [array, value] -> "to_jsonb((#{array}) @> jsonb_build_array(#{value}))" end
+        sql: fn [array, value] ->
+          "cc_system.cc_jsonb((#{array}) @> jsonb_build_array(#{value}))"
+        end
       },
       "ARRAY_POSITION" => %{
         arity: 2,
         category: :array,
         sql: fn [array, value] ->
-          "to_jsonb((SELECT min(ordinality) - 1 FROM jsonb_array_elements(#{array}) WITH ORDINALITY t(element, ordinality) WHERE t.element = #{value}))"
+          "cc_system.cc_jsonb((SELECT min(ordinality) - 1 FROM jsonb_array_elements(#{array}) WITH ORDINALITY t(element, ordinality) WHERE t.element = #{value}))"
         end
       },
       "OBJECT_LENGTH" => %{
         arity: 1,
         category: :object,
-        sql: &"to_jsonb((SELECT count(*) FROM jsonb_object_keys(#{hd(&1)})))"
+        sql: &"cc_system.cc_jsonb((SELECT count(*) FROM jsonb_object_keys(#{hd(&1)})))"
       },
       "KEYS" => %{
         arity: 1,
         category: :object,
         sql:
-          &"coalesce(to_jsonb((SELECT jsonb_agg(k) FROM jsonb_object_keys(#{hd(&1)}) AS k)), '[]'::jsonb)"
+          &"coalesce(cc_system.cc_jsonb((SELECT jsonb_agg(k) FROM jsonb_object_keys(#{hd(&1)}) AS k)), '[]'::jsonb)"
       },
       "NOW_MILLIS" => %{
         arity: 0,
         category: :time,
-        sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
+        sql: fn [] ->
+          "cc_system.cc_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)"
+        end
       },
       "CLOCK_MILLIS" => %{
         arity: 0,
         category: :time,
-        sql: fn [] -> "to_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)" end
+        sql: fn [] ->
+          "cc_system.cc_jsonb((extract(epoch FROM clock_timestamp()) * 1000)::bigint)"
+        end
       },
       "MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
       "STR_TO_MILLIS" => %{arity: 1, category: :time, sql: &millis(hd(&1))},
@@ -278,13 +317,13 @@ defmodule CouchCorner.SQLPP.Functions do
   @doc false
   def num(value), do: "(#{value} #>> '{}')::numeric"
 
-  defp str1(value, function), do: "to_jsonb(#{function}(#{txt(value)}))"
+  defp str1(value, function), do: "cc_system.cc_jsonb(#{function}(#{txt(value)}))"
 
   defp safe_number(value) do
     """
     CASE
       WHEN #{txt(value)} ~ '^-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$'
-      THEN to_jsonb((#{txt(value)})::numeric)
+      THEN cc_system.cc_jsonb((#{txt(value)})::numeric)
       ELSE 'null'::jsonb
     END
     """
@@ -327,40 +366,40 @@ defmodule CouchCorner.SQLPP.Functions do
 
   defp millis(value) do
     """
-    to_jsonb((extract(epoch FROM (#{txt(value)})::timestamptz) * 1000)::bigint)
+    cc_system.cc_jsonb((extract(epoch FROM (#{txt(value)})::timestamptz) * 1000)::bigint)
     """
     |> String.trim()
   end
 
-  defp count([]), do: "to_jsonb(count(*))"
-  defp count(["*"]), do: "to_jsonb(count(*))"
+  defp count([]), do: "cc_system.cc_jsonb(count(*))"
+  defp count(["*"]), do: "cc_system.cc_jsonb(count(*))"
 
   defp count([value]) do
-    "to_jsonb(count(*) FILTER (WHERE #{present(value)}))"
+    "cc_system.cc_jsonb(count(*) FILTER (WHERE #{present(value)}))"
   end
 
   defp count(_arguments), do: raise(ArgumentError, "COUNT takes zero or one argument")
 
-  defp count_distinct(["*"]), do: "to_jsonb(count(*))"
+  defp count_distinct(["*"]), do: "cc_system.cc_jsonb(count(*))"
 
   defp count_distinct([value]) do
-    "to_jsonb(count(DISTINCT #{value}) FILTER (WHERE #{present(value)}))"
+    "cc_system.cc_jsonb(count(DISTINCT #{value}) FILTER (WHERE #{present(value)}))"
   end
 
   defp sum([value]) do
-    "to_jsonb(trim_scale(sum(#{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
+    "cc_system.cc_jsonb(trim_scale(sum(#{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
   end
 
   defp sum_distinct([value]) do
-    "to_jsonb(trim_scale(sum(DISTINCT #{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
+    "cc_system.cc_jsonb(trim_scale(sum(DISTINCT #{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
   end
 
   defp avg([value]) do
-    "to_jsonb(trim_scale(avg(#{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
+    "cc_system.cc_jsonb(trim_scale(avg(#{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
   end
 
   defp avg_distinct([value]) do
-    "to_jsonb(trim_scale(avg(DISTINCT #{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
+    "cc_system.cc_jsonb(trim_scale(avg(DISTINCT #{num(value)}) FILTER (WHERE jsonb_typeof(#{value}) = 'number')))"
   end
 
   # MIN/MAX use the same ordering SQL++ uses. PostgreSQL has no min(jsonb), so order the group

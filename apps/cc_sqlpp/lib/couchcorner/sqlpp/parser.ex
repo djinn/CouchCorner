@@ -135,10 +135,14 @@ defmodule CouchCorner.SQLPP.Parser do
       %{name: name, keyspace: keyspace, fields: fields, where: where, primary: primary}}, rest}
   end
 
+  # DROP INDEX names the index as the last part of a keyspace path:
+  #   DROP INDEX default.by_city
+  #   DROP INDEX bucket.scope.collection.by_city
+  #   DROP INDEX by_city              (the query context supplies the keyspace)
   defp statement([%Token{type: :keyword, value: "DROP"} | rest]) do
     rest = expect_keyword(rest, "INDEX")
-    {keyspace, rest} = keyspace(rest)
-    {name, rest} = expect_ident(rest, "an index name")
+    {path, rest} = keyspace(rest)
+    {keyspace, name} = split_index_path(path)
     {{:drop_index, %{keyspace: keyspace, name: name}}, rest}
   end
 
@@ -540,6 +544,9 @@ defmodule CouchCorner.SQLPP.Parser do
   end
 
   defp field_segments(rest, acc), do: {acc, rest}
+
+  defp split_index_path([name]), do: {[], name}
+  defp split_index_path(path), do: {Enum.drop(path, -1), List.last(path)}
 
   defp index_fields(tokens, acc) do
     {expression, rest} = expression(tokens, 0)

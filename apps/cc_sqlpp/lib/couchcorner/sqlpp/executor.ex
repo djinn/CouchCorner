@@ -55,10 +55,26 @@ defmodule CouchCorner.SQLPP.Executor do
   defp parse(statement) when is_binary(statement), do: Parser.parse(statement)
   defp parse(ast), do: {:ok, ast}
 
+  # Index statements are executed by the index layer, which depends on this compiler for
+  # expression generation. The dependency is resolved at runtime (`:cc_sqlpp, :index_manager`)
+  # so it stays one-directional.
+  defp dispatch({:create_index, _} = ast, opts), do: index_statement(ast, opts)
+  defp dispatch({:drop_index, _} = ast, opts), do: index_statement(ast, opts)
   defp dispatch({:prepare, prepare}, opts), do: prepare(prepare, opts)
   defp dispatch({:execute, execute}, opts), do: execute_prepared(execute, opts)
   defp dispatch({:explain, explain}, opts), do: explain(explain, opts)
   defp dispatch(ast, opts), do: run(ast, opts)
+
+  defp index_statement(ast, opts) do
+    case Application.get_env(:cc_sqlpp, :index_manager) do
+      nil ->
+        {:error,
+         Error.new(:unsupported_feature, message: "Index statements require the index manager")}
+
+      manager ->
+        manager.execute(ast, opts)
+    end
+  end
 
   # -- PREPARE / EXECUTE / EXPLAIN --------------------------------------------------------
 

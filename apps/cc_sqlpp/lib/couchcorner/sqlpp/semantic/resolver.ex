@@ -38,6 +38,8 @@ defmodule CouchCorner.SQLPP.Semantic.Resolver do
   def action(:upsert), do: :query_insert
   def action(:update), do: :query_update
   def action(:delete), do: :query_delete
+  def action(:create_index), do: :query_manage_index
+  def action(:drop_index), do: :query_manage_index
   def action(_), do: :query_select
 
   @doc """
