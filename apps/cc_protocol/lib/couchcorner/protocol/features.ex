@@ -34,10 +34,13 @@ defmodule CouchCorner.Protocol.Features do
     preserve_expiry: 0x14
   }
 
+  # `seqno` is deliberately not granted. The feature promises that mutation responses carry a
+  # mutation token; cc_consistency can produce and wait on tokens, but they are not yet delivered
+  # in a response framing extra, and a client that negotiated the feature would silently build
+  # tokens that never arrive. It is granted again in the change that delivers them.
   @granted [
     :datatype,
     :tcp_nodelay,
-    :seqno,
     :xattr,
     :xerror,
     :select_bucket,

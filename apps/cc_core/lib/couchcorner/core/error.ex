@@ -86,6 +86,8 @@ defmodule CouchCorner.Core.Error do
     keyspace_error: {1040, :einval, 400, :invalid, false, "Invalid keyspace"},
     invalid_function: {1010, :einval, 400, :invalid, false, "Invalid function"},
     parameter_missing: {1040, :einval, 400, :invalid, false, "Missing query parameter"},
+    mutation_token_mismatch:
+      {5000, :tmpfail, 409, :conflict, false, "Mutation token does not match the vBucket"},
     index_not_found: {12016, :key_enoent, 404, :not_found, false, "Index not found"},
     index_exists: {12017, :key_eexists, 409, :conflict, false, "Index already exists"},
     resource_exhausted: {5000, :enomem, 429, :transient, true, "Resource limit exceeded"},

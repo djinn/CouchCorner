@@ -54,6 +54,28 @@ defmodule CouchCorner.Storage.Sequencer do
     end
   end
 
+  @doc """
+  Sequence numbers and vBucket UUIDs for every vBucket of a bucket that has been written to.
+
+  This is the shape a consistency marker and a scan vector share: `vbucket => %{uuid:, sequence:}`.
+  """
+  @spec vectors(atom(), integer()) :: %{optional(0..1023) => map()}
+  def vectors(pool, bucket_id) do
+    case Pools.query(
+           pool,
+           "SELECT vbucket, vbucket_uuid, last_seqno::text FROM cc_system.mutation_sequences WHERE bucket_id = $1",
+           [bucket_id]
+         ) do
+      {:ok, %Postgrex.Result{rows: rows}} ->
+        Map.new(rows, fn [vbucket, uuid, seqno] ->
+          {vbucket, %{uuid: uuid, sequence: Numeric.parse!(seqno)}}
+        end)
+
+      {:error, _error} ->
+        %{}
+    end
+  end
+
   @doc "Current sequence numbers for every vBucket of a bucket that has been written to."
   @spec all(atom(), integer()) :: %{optional(0..1023) => non_neg_integer()}
   def all(pool, bucket_id) do
