@@ -17,7 +17,7 @@ by an executable test, not by code review alone. This file records the order and
 | L8 | Subdocuments | Multi-path atomicity and rollback on failure | 2025-08 |
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2025-10 |
 | L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2025-11 |
-| L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | planned |
+| L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2025-12 |
 | L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | planned |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
 
@@ -131,6 +131,17 @@ Two details cost a debugging session each. `SELECT DISTINCT city ... ORDER BY ci
 by PostgreSQL unless the sort expression is in the select list, so the compiler wraps the query
 and orders on `q.result -> 'field'`. And mutations that write through `cc_kv` must select
 `cas::text`: Postgrex decodes NUMERIC as `Decimal`, and the CAS allocator takes an integer.
+
+**L11 - consistency.** The mutation token turned out to be free: the sequence is allocated inside
+the mutation's transaction, so a token's visibility *is* commit visibility. Waiting for
+`last_seqno >= sequence` is waiting for the commit, with no second log to maintain. The test that
+matters is the negative one — allocate a sequence in an open transaction, await, time out, commit,
+await again — because it fails if anyone ever moves the allocation outside the transaction.
+
+Two smaller decisions came from the same place. A vBucket UUID mismatch is not a timeout: no
+amount of waiting will satisfy a token from a previous incarnation, so it is a distinct error.
+And the `seqno` HELLO feature is no longer granted, because mutation responses do not carry a
+token yet; granting it would make SDKs build tokens that never arrive.
 
 **L10 - indexes.** `CREATE INDEX` succeeding proves nothing, so the exit condition is a sequence
 of identical answers: before the index exists, with it online, after a mutation that moves a

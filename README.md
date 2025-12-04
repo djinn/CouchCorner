@@ -23,7 +23,7 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Authentication: SCRAM-SHA-256/512, PLAIN over TLS; namespace-aware RBAC | Implemented | `apps/cc_auth/test`, conformance `protocol/` |
 | KV operations: get, insert, upsert, replace, remove, touch, counters, append | Implemented | `apps/cc_kv/test`, conformance `kv/`, `counters/` |
 | CAS, logical expiration, collections manifest | Implemented | conformance `cas/`, `expiration/` |
-| Durability profiles and mutation journal | Partial: profiles and journal exist; no consistency-token API yet | `apps/cc_kv/test`, `docs/decisions/0010` |
+| Durability profiles, mutation journal, mutation tokens and `at_plus` visibility | Implemented in-process; tokens are not yet delivered to SDKs (the `seqno` HELLO feature is withheld) | `apps/cc_consistency/test`, `docs/decisions/0016` |
 | Conformance harness: runner, self-tested oracle, isolation check | Implemented | `conformance/tests`, `conformance/tools` |
 | Differential run against Couchbase 7.6 | Harness ready; no pinned reference in CI | `conformance/README.md`, SPECS section 30 |
 | Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |

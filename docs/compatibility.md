@@ -94,6 +94,18 @@ against PostgreSQL, HTTP service over a real socket) and the `query/` conformanc
 projection of MISSING versus JSON null, parameters, ordering across types, aggregation, mutation
 and error categories.
 
+## Consistency and mutation tokens
+
+`at_plus` is implemented against the per-vBucket sequence allocated inside the mutation's
+transaction, so a token becomes visible exactly when its mutation commits. `request_plus` is a
+marker that a single-primary deployment already satisfies. Ambiguous outcomes are classified as
+`not_applied` or `maybe_applied`; nothing retries on a caller's behalf.
+
+Mutation tokens are not yet returned in mutation responses, so the `seqno` HELLO feature is not
+granted and no SDK can request `at_plus` from CouchCorner yet. The in-process surface is covered
+by `apps/cc_consistency/test`; delivering tokens on the wire is part of the DCP/admin work and
+will be added to this table when it lands.
+
 ## Durability
 
 | Requested level | Single PostgreSQL primary | With certified synchronous standby |

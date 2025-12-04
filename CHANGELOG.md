@@ -60,6 +60,17 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 - `conformance`: `index/` suite — the same statements executed before, during, after a mutation
   and after `DROP INDEX`, plus error categories for duplicate creation and unknown drops.
 
+- `cc_consistency`: mutation tokens, visibility levels and ambiguous-outcome classification.
+  `at_plus` waits on the per-vBucket sequence that is allocated inside the mutation's transaction,
+  so a token is satisfied exactly when its mutation commits; an uncommitted allocation times out
+  and becomes visible on commit. A vBucket UUID mismatch is a distinct error
+  (`mutation_token_mismatch`), not a timeout. `request_plus` is a marker that a single-primary
+  deployment satisfies immediately. `classify/1` separates `:not_applied` from `:maybe_applied`
+  so a caller never retries a non-idempotent mutation blindly.
+- `cc_protocol`: the `seqno` HELLO feature is withheld until mutation tokens are actually
+  delivered in a response framing extra; granting it would make SDKs build tokens that never
+  arrive.
+
 ### Fixed
 - Type-ordered comparisons no longer raise on values of another type. Each branch is guarded by
   `jsonb_typeof`, because PostgreSQL may evaluate any branch of an `OR`; previously a string
