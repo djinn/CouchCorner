@@ -106,6 +106,33 @@ granted and no SDK can request `at_plus` from CouchCorner yet. The in-process su
 by `apps/cc_consistency/test`; delivering tokens on the wire is part of the DCP/admin work and
 will be added to this table when it lands.
 
+## Migration
+
+Offline migration is implemented for one collection at a time: export to a directory, import
+into a collection, and two independent verifications. This is the P0 migration mode from the
+specification; nothing here covers online, shadow or reverse migration, which need a DCP
+consumer and are not implemented.
+
+| Capability | State | Evidence |
+| --- | --- | --- |
+| Export: keys and bodies as base64, absolute expiry | Implemented | `apps/cc_migration/test` |
+| Import: per-chunk hash verification, resumable checkpoint, idempotent re-run | Implemented | `apps/cc_migration/test` |
+| File verification (chunk SHA-256, manifest format) | Implemented | `apps/cc_migration/test` |
+| Imported-data verification (body hash, datatype, flags, absolute expiry, counts) | Implemented | `apps/cc_migration/test` |
+| Binary body fidelity | Implemented and asserted with a non-UTF-8 body | `apps/cc_migration/test` |
+| Online / shadow / reverse migration, DCP checkpoints | Not implemented | roadmap L12 extension |
+| Assessor report (§21.5) | Not implemented | roadmap L12.5 |
+
+The export format is not conformance-testable against Couchbase: Couchbase defines no offline
+export file, so there is no reference to differ against. The compatibility claim is narrower and
+checkable: a document written through KV and exported, imported and verified comes back with the
+same bytes, datatype, flags and absolute expiry. The test that carries a body of
+`0xFF 0xFE 0x00 0x01` exists because a JSON-normalising exporter would pass every text case.
+
+An import is a bulk load, not a client write: it allocates a fresh CAS and produces no mutation
+journal entry or sequence number. A migration therefore does not preserve source CAS tokens, and
+should not: a CAS from another cluster is an identity claim that means nothing on the target.
+
 ## Durability
 
 | Requested level | Single PostgreSQL primary | With certified synchronous standby |
@@ -137,6 +164,13 @@ The corpus that currently runs is `conformance/cases/`:
 | `counters` | 4 | creation semantics, arithmetic, non-numeric rejection, unsigned wraparound |
 | `expiration` | 2 | absolute expiry in the past, relative expiry becoming invisible |
 | `subdocument` | 2 | PASS (single-path and multi-path, roadmap L8) |
+| `query` | 6 | projection of MISSING versus JSON null, parameters, type ordering, aggregation, mutation counts, error categories |
+| `index` | 1 | index invariance across create, mutation and drop; duplicate and unknown-index errors |
+
+Offline migration has no conformance suite and cannot have one: Couchbase defines no offline
+export file, so there is no reference behaviour to differ against. Its evidence is the
+`cc_migration` test suite, which round-trips a non-UTF-8 body, flags, datatype and absolute
+expiry through a file and compares the imported collection with the export.
 
 The runner (`conformance/run`) executes the same YAML sequence against a target and, when
 `--reference` is given, against a reference server; `comparator.py` compares observations with

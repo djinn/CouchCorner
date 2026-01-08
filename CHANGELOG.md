@@ -70,6 +70,13 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 - `cc_protocol`: the `seqno` HELLO feature is withheld until mutation tokens are actually
   delivered in a response framing extra; granting it would make SDKs build tokens that never
   arrive.
+- `cc_migration`: offline export, import and two-sided verification. Keys and bodies are base64
+  so binary documents survive; expiry is stored as an absolute Unix millisecond value; records
+  are newline-delimited JSON in chunks with a SHA-256 per chunk in the manifest. Import verifies
+  each chunk before writing it, checkpoints after each verified chunk and defaults to
+  `ON CONFLICT DO NOTHING`, so an interrupted import resumes and a repeated one is a no-op.
+  `verify_imported/2` compares body hashes, datatype, flags and absolute expiry per chunk and
+  reports missing, mismatched and surplus records. `CouchCorner.Migration` is the public surface.
 
 ### Fixed
 - Type-ordered comparisons no longer raise on values of another type. Each branch is guarded by
@@ -83,24 +90,16 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   storage statement. A stale append returns `CAS_MISMATCH` and leaves the document unchanged.
 - Catalog writes use the transaction's connection instead of checking out a second connection
   from the same pool, removing a deadlock path under concurrent catalog changes.
-
-### Added
-- `cc_sqlpp`: `MERGE`, `NEST`, correlated subqueries and `LET`/`LETTING` in the compiler
-  (grammar and translation only; not part of the certified profile until differential evidence
-  exists for each construct).
-- `cc_management`: `/couchcorner/v1/compatibility` exposes the machine-readable support matrix
-  so the console and the assessor read the same registry.
+- Subdocument `ARRAY_ADD_UNIQUE` on a path whose parent is missing returns
+  `SUBDOC_PATH_NOT_FOUND` instead of creating an empty array.
+- Expiration cleanup selects a bounded batch with `FOR UPDATE SKIP LOCKED` and deletes each row by
+  `(collection_id, document_key)`, never by `ctid`: `ctid` is unique only within a partition and
+  a partition-wide delete would remove unrelated documents.
 
 ### Changed
-- Durability level `persistToMajority` now reports `DURABILITY_IMPOSSIBLE` unless the
-  deployment profile declares a synchronous standby. Previously it degraded silently to
-  `majority`, which violated the "never advertise unsupported guarantees" invariant.
-
-### Fixed
-- Subdocument `ARRAY_ADD_UNIQUE` on a path whose parent is missing now returns
-  `SUBDOC_PATH_NOT_FOUND` instead of creating an empty array.
-- Expiration worker no longer deletes documents that were touched between the batch snapshot
-  and the delete statement (compare-and-delete on `expires_at`).
+- Durability level `persistToMajority` is refused with `DURABILITY_IMPOSSIBLE` unless the
+  deployment profile declares a synchronous standby. It is not degraded silently to `majority`,
+  which would advertise a guarantee the deployment cannot keep.
 
 ## 0.4.0 — 2025-10-20
 
@@ -156,8 +155,12 @@ executable evidence; a claim here is not a claim about `main`.
 ### 0.9.0 (planned)
 
 ### Added
-- `cc_migration`: offline export/import with partitioned SHA-256 verification, durable
-  checkpoints and restart. `couchcorner migrate plan|start|status|verify`.
+- `couchcorner migrate plan|start|status|verify` command surface over `cc_migration`
+  (the library is implemented; the CLI is not).
+- `cc_sqlpp`: `MERGE` (grammar and translation only; not part of the certified profile until
+  differential evidence exists for each construct).
+- `cc_management`: `/couchcorner/v1/compatibility` exposing the machine-readable support matrix
+  so the console and the assessor read the same registry.
 - `cc_assessor`: static analysis for Java, Python, Node/TypeScript, Go and C#, workload
   qualification and the readiness report schema from the specification.
 - `cc_cli`: single executable covering server, assessment, translation, migration,

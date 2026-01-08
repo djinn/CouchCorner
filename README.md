@@ -31,9 +31,9 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | SQL++ lexer, parser, compiler, executor and `8093` query service | Implemented | `apps/cc_sqlpp/test`, conformance `query/` |
 | Secondary indexes: catalog, build states, per-partition concurrent builds, index invariance | Implemented | `apps/cc_index/test`, conformance `index/` |
 | Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |
-| Offline migration + verification | Not implemented | roadmap L12 |
-| Assessor (static + workload qualification) | Not implemented | roadmap L12 |
-| DCP consumer (online migration) | Not implemented | roadmap L12 |
+| Offline migration: export, resumable import, file and imported-data verification | Implemented | `apps/cc_migration/test`, `docs/decisions/0017` |
+| Assessor (static + workload qualification) | Not implemented | roadmap L12.5 |
+| DCP consumer (online, shadow and reverse migration) | Not implemented | roadmap L12 extension |
 | SDK transactions | Not implemented | excluded from the certified profile |
 | Phoenix LiveView console | Not implemented | roadmap L13 |
 | Active-active replication, mobile, analytics, FTS | Excluded | `docs/compatibility.md` |

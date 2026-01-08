@@ -18,7 +18,8 @@ by an executable test, not by code review alone. This file records the order and
 | L9 | `cc_sqlpp` | P0 grammar parses; results match reference for the certified corpus | 2025-10 |
 | L10 | `cc_index` | Index invariance: same results before, during and after index lifecycle | 2025-11 |
 | L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2025-12 |
-| L12 | Migration and assessor | Offline round-trip verifies hashes and expiries; report schema validates | planned |
+| L12 | `cc_migration` | Offline round trip verifies chunk hashes, bodies, datatype, flags and absolute expiry; an interrupted import resumes | 2026-01 |
+| L12.5 | `cc_assessor` | Report conforms to specification §21.5; no payload leaves the environment | open |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
 
 ## What each layer taught us
@@ -166,13 +167,43 @@ statement, so it is built per partition, created `ON ONLY` on the parent, and th
 attached. Reading the attached set first makes an interrupted build resumable instead of
 permanently stuck on "partition already attached".
 
+
+**L12 - migration.** The offline round trip looks trivial until it is written down. Three
+representations had to be chosen, and the default in each case is wrong.
+
+A body is bytes, not JSON. The natural exporter decodes and re-encodes, which normalises
+whitespace, collapses duplicate keys and refuses a binary document that a KV client is entitled
+to write. Base64 costs a third of the file size and makes the export a faithful copy; the tests
+carry a body of `0xFF 0xFE 0x00 0x01` specifically so this cannot regress.
+
+Expiry is an absolute instant. A relative TTL exported and imported a week later means a week
+more life, which is a different document. Storing milliseconds and converting back also makes an
+already-expired document expressible, which is the honest outcome: it arrived expired, it did not
+fail to arrive.
+
+Verification is two questions. "Do the files hash?" and "does the database hold what the files
+describe?" sound like one, and are not. The second is the one a cutover depends on, so it
+compares body hashes, datatype, flags and expiry per chunk and reports missing keys and
+mismatched fields separately. Two test failures while building it were both in the test, not the
+code — damaging `"n": 3` in a file whose bodies are base64, and importing into a collection that
+had not been emptied — which is the useful kind of failure: it showed the test was asserting what
+it thought rather than what the format says.
+
+The import writes through the storage layer, not `cc_kv`. An imported document never had a
+mutation, so minting a token for it would be a fiction, and allocating a fresh CAS keeps a stale
+client from the source cluster from winning a compare-and-swap here.
+
 ## Next
 
-1. DCP producer reliability under rollback (L11 extension).
-2. Transaction compatibility (staged mutations, conflict detection) behind an explicit
+1. The assessor (L12.5): discovery inputs, static analysis and the §21.5 report schema.
+2. DCP consumer for online and shadow migration (L12 extension); checkpoints commit with the
+   mutations they represent.
+3. Official SDK bootstrap: management `/pools` and bucket config on `:8091`/`:18091` (L13).
+4. DCP producer reliability under rollback (L11 extension).
+5. Transaction compatibility (staged mutations, conflict detection) behind an explicit
    workload profile.
-3. Phoenix LiveView console replacing the interim Plug pages.
-4. Partition-layout decision with workload benchmarks (specification §53).
+6. Phoenix LiveView console replacing the interim Plug pages.
+7. Partition-layout decision with workload benchmarks (specification §53).
 
 ## Postscript: two bugs worth remembering
 
