@@ -1,4 +1,5 @@
-# Starts the local development endpoints: KV on 11210 and SQL++ on 8093.
+# Starts the local development endpoints: KV on 11210, SQL++ on 8093 and the management API on
+# 8091 (enough for an official SDK to bootstrap).
 #
 #   DATABASE_URL=postgres://... CC_ALLOW_PLAINTEXT=1 mix run scripts/query_server.exs
 #
@@ -17,6 +18,7 @@ username = System.get_env("CC_USER", "application")
 password = System.get_env("CC_PASSWORD", "hunter2")
 kv_port = String.to_integer(System.get_env("CC_KV_PLAINTEXT_PORT", "11210"))
 query_port = String.to_integer(System.get_env("CC_QUERY_PLAINTEXT_PORT", "8093"))
+mgmt_port = String.to_integer(System.get_env("CC_MANAGEMENT_PLAINTEXT_PORT", "8091"))
 
 Application.put_env(:cc_storage, :database_url, url)
 Application.put_env(:cc_auth, :allow_insecure_plain, true)
@@ -62,13 +64,19 @@ end
   Supervisor.start_link(
     [
       CouchCorner.Protocol.Listener.child_spec(ref: :cc_dev_kv, port: kv_port, num_acceptors: 4),
-      CouchCorner.SQLPP.Listener.child_spec(ref: :cc_dev_query, port: query_port, num_acceptors: 4)
+      CouchCorner.SQLPP.Listener.child_spec(ref: :cc_dev_query, port: query_port, num_acceptors: 4),
+      CouchCorner.Management.Listener.child_spec(
+        ref: :cc_dev_management,
+        port: mgmt_port,
+        num_acceptors: 4
+      )
     ],
     strategy: :one_for_one
   )
 
 IO.puts(
-  "CouchCorner KV on 127.0.0.1:#{kv_port} and SQL++ on 127.0.0.1:#{query_port}, " <>
+  "CouchCorner KV on 127.0.0.1:#{kv_port}, SQL++ on 127.0.0.1:#{query_port} " <>
+    "and management on 127.0.0.1:#{mgmt_port}, " <>
     "bucket #{bucket}, user #{username}"
 )
 

@@ -171,7 +171,12 @@ defmodule CouchCorner.Topology do
     }
   end
 
-  defp bucket_summary(bucket) do
+  @doc """
+  The compact bucket document served in `pools/default` and in the bucket list. It is public so
+  that the management layer serves exactly this shape rather than a second, drifting copy.
+  """
+  @spec bucket_summary(map()) :: map()
+  def bucket_summary(bucket) do
     %{
       "name" => bucket.name,
       "bucketName" => bucket.name,
@@ -184,7 +189,8 @@ defmodule CouchCorner.Topology do
       "vBucketServerMap" => VBucketMap.server_map([Node.local()], scheme: :plain),
       "replicaNumber" => 0,
       "maxTTL" => bucket.max_ttl_seconds,
-      "manifestUid" => bucket.manifest_uid
+      "manifestUid" => bucket.manifest_uid,
+      "quota" => %{"ram" => bucket.quota_bytes || 0}
     }
   end
 
