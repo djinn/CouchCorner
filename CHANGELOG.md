@@ -78,6 +78,16 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   `verify_imported/2` compares body hashes, datatype, flags and absolute expiry per chunk and
   reports missing, mismatched and surplus records. `CouchCorner.Migration` is the public surface.
 
+- `cc_management`: the management API on `8091` (and `18091` over TLS) — `GET /pools`,
+  `/pools/default`, `terseClusterInfo`, `nodeServices`, the bucket list and bucket configuration,
+  the scope and collection manifest, bucket/scope/collection creation and deletion. Documents come
+  from `cc_topology`, so bootstrap and `GET_CLUSTER_CONFIG` cannot disagree. Every endpoint
+  requires authentication; administration requires a role. Statistics, rebalance, search and
+  security administration return `404` rather than fabricated data.
+- `cc_topology`: `bucket_summary/1` is public, so the management layer and `pools/default` serve
+  one bucket summary instead of two that drift.
+- `scripts/query_server.exs` starts the management endpoint on `8091` alongside KV and SQL++.
+
 ### Fixed
 - Type-ordered comparisons no longer raise on values of another type. Each branch is guarded by
   `jsonb_typeof`, because PostgreSQL may evaluate any branch of an `OR`; previously a string

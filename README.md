@@ -26,11 +26,11 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Durability profiles, mutation journal, mutation tokens and `at_plus` visibility | Implemented in-process; tokens are not yet delivered to SDKs (the `seqno` HELLO feature is withheld) | `apps/cc_consistency/test`, `docs/decisions/0016` |
 | Conformance harness: runner, self-tested oracle, isolation check | Implemented | `conformance/tests`, `conformance/tools` |
 | Differential run against Couchbase 7.6 | Harness ready; no pinned reference in CI | `conformance/README.md`, SPECS section 30 |
-| Official SDK bootstrap | Needs the management config endpoint | `docs/roadmap.md`, L7 |
+| Official SDK bootstrap | Management bootstrap endpoints implemented and tested over HTTP; not yet exercised end to end with an official SDK | `apps/cc_management/test`, `docs/decisions/0018` |
 | Subdocument single and multi-path | Implemented | `apps/cc_kv/test/couchcorner/kv/subdoc_test.exs`, conformance `subdocument/` |
 | SQL++ lexer, parser, compiler, executor and `8093` query service | Implemented | `apps/cc_sqlpp/test`, conformance `query/` |
 | Secondary indexes: catalog, build states, per-partition concurrent builds, index invariance | Implemented | `apps/cc_index/test`, conformance `index/` |
-| Management API (`/pools`, buckets, manifests, RBAC) | Not implemented | roadmap L7 |
+| Management API: `/pools`, bucket config, scopes, collections, node services; no statistics, rebalance or RBAC administration | Implemented | `apps/cc_management/test`, `docs/decisions/0018` |
 | Offline migration: export, resumable import, file and imported-data verification | Implemented | `apps/cc_migration/test`, `docs/decisions/0017` |
 | Assessor (static + workload qualification) | Not implemented | roadmap L12.5 |
 | DCP consumer (online, shadow and reverse migration) | Not implemented | roadmap L12 extension |

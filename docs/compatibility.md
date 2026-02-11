@@ -65,11 +65,11 @@ produce the same failure and the same cost (ADR 0009).
 | --- | --- | --- |
 | 11210 | KV, plaintext (development only) | implemented |
 | 11207 | KV over TLS | implemented |
-| 8091 | Management and discovery | implemented subset |
-| 18091 | Management over TLS | implemented |
+| 8091 | Management and discovery | implemented subset: `/pools`, bucket config, scopes, collections and node services; statistics, rebalance, search, XDCR and RBAC administration are absent |
+| 18091 | Management over TLS | wired in the listener; not exercised by the test suite |
 | 8093 | SQL++ query | implemented for the P0/P1 grammar; verified by conformance `query/` |
 | 18093 | SQL++ query over TLS | implemented |
-| 9090 | Prometheus metrics | implemented |
+| 9090 | Prometheus metrics | not implemented |
 | 8094 | Search compatibility | excluded |
 
 ## SQL++ coverage

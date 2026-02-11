@@ -20,6 +20,7 @@ by an executable test, not by code review alone. This file records the order and
 | L11 | `cc_consistency` | Mutation tokens survive restart; impossible durability rejected | 2025-12 |
 | L12 | `cc_migration` | Offline round trip verifies chunk hashes, bodies, datatype, flags and absolute expiry; an interrupted import resumes | 2026-01 |
 | L12.5 | `cc_assessor` | Report conforms to specification §21.5; no payload leaves the environment | open |
+| L13a | `cc_management` | An SDK can read `/pools`, a bucket config and the manifest; administration changes are authorised and visible immediately | 2026-02 |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
 
 ## What each layer taught us
@@ -193,12 +194,36 @@ The import writes through the storage layer, not `cc_kv`. An imported document n
 mutation, so minting a token for it would be a fiction, and allocating a fresh CAS keeps a stale
 client from the source cluster from winning a compare-and-swap here.
 
+
+**L13a - management bootstrap.** The bootstrap documents already existed: `cc_topology` had been
+generating them for `GET_CLUSTER_CONFIG` since L3. The layer is therefore HTTP parsing,
+authentication, authorisation and routing — and one decision, which is to serve the topology it
+already has rather than a second builder written to look like Couchbase's HTTP shapes. Two
+builders drift; one cannot.
+
+The parts that are missing matter as much as the parts that are present. Statistics, rebalance
+and security administration return `404`. The specification forbids inventing operational
+statistics for an administrative client, and a `200` with plausible zeros reads as "idle", which
+is worse than an honest absence.
+
+Creation invalidates the topology cache before it responds. Provisioning scripts create a bucket
+and bootstrap immediately; a one-second TTL must not turn that into a race, and the cache is
+there to spare the catalog, not to hide a change from its creator.
+
+The installed Python SDK build (4.7.0) aborts inside its own C++ core before it opens a socket —
+`tao::json::events::from_string: 1:1: no valid JSON` on connection-string parsing — so SDK
+bootstrap could not be exercised here. The endpoints are instead asserted with a raw HTTP/1.1
+client, the same way the conformance runner avoids sharing assumptions with the server. A
+successful `curl` proves the document; it does not prove an SDK boots, and this log does not
+claim it does.
+
 ## Next
 
 1. The assessor (L12.5): discovery inputs, static analysis and the §21.5 report schema.
 2. DCP consumer for online and shadow migration (L12 extension); checkpoints commit with the
    mutations they represent.
-3. Official SDK bootstrap: management `/pools` and bucket config on `:8091`/`:18091` (L13).
+3. Exercise official SDK bootstrap against `:8091` once a working SDK build is available; the
+   endpoints and their shapes are covered by the management tests.
 4. DCP producer reliability under rollback (L11 extension).
 5. Transaction compatibility (staged mutations, conflict detection) behind an explicit
    workload profile.
