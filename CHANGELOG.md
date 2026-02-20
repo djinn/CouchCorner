@@ -88,6 +88,15 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   one bucket summary instead of two that drift.
 - `scripts/query_server.exs` starts the management endpoint on `8091` alongside KV and SQL++.
 
+- `scripts/synthetic_workload.py`: an application-shaped workload (concurrent profile load,
+  compare-and-swap updates, counters, subdocuments, TTL sessions, SQL++ aggregations and an index
+  created under load) that asserts its own invariants and reports per-operation latency. Unlike a
+  conformance case it has no reference server; it answers "does this stay correct under ordinary
+  concurrent use".
+- `scripts/migration_rehearsal.exs`: exports a live collection, verifies the files, imports into
+  a second collection, compares the result document by document and re-runs the import to prove
+  idempotence.
+
 ### Fixed
 - Type-ordered comparisons no longer raise on values of another type. Each branch is guarded by
   `jsonb_typeof`, because PostgreSQL may evaluate any branch of an `OR`; previously a string

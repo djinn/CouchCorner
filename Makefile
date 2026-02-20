@@ -13,6 +13,7 @@ endif
 
 .PHONY: help deps compile format check-format test test-unit test-integration test-conformance \
         test-protocol test-kv test-cas test-counters test-expiration test-differential \
+        workload migration-rehearsal \
         conformance-verify conformance-selftest migrate seed dev-kv run sbom release clean
 
 help:
@@ -50,6 +51,12 @@ dev-kv: ## Start a local plaintext KV endpoint on port 11210
 
 run: ## Start the gateway in the foreground
 	DATABASE_URL=$(DATABASE_URL) iex -S mix run --no-halt
+
+workload: ## Run the synthetic application workload against a running server
+	python3 scripts/synthetic_workload.py
+
+migration-rehearsal: ## Export, re-import and verify a collection end to end
+	DATABASE_URL=$(DATABASE_URL) mix run scripts/migration_rehearsal.exs
 
 test-conformance: conformance-verify conformance-selftest ## Run every conformance suite against KV_TARGET
 	$(CONFORMANCE)
