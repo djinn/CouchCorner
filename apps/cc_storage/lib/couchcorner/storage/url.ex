@@ -30,17 +30,25 @@ defmodule CouchCorner.Storage.URL do
     end
 
     {username, password} = credentials(uri.userinfo)
+    params = URI.decode_query(uri.query || "")
+    host = params["host"] || uri.host || "127.0.0.1"
 
     [
       username: username,
       password: password,
       database: database,
-      hostname: uri.host || "127.0.0.1",
       port: uri.port || 5432
     ]
-    |> merge_query(uri.query)
+    |> Keyword.merge(location(host))
+    |> Keyword.merge(ssl_options(params, host))
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  # `postgresql:///db?host=/var/run/postgresql` is how libpq spells a Unix socket, and
+  # `?host=other.example` is how it overrides the authority. Both are used in practice by
+  # deployment tooling, so neither is silently ignored.
+  defp location("/" <> _ = directory), do: [socket_dir: directory]
+  defp location(host), do: [hostname: host]
 
   defp credentials(nil), do: {nil, nil}
 
@@ -51,43 +59,71 @@ defmodule CouchCorner.Storage.URL do
     end
   end
 
-  defp merge_query(opts, nil), do: opts
+  # Postgrex verifies the certificate chain by default as soon as TLS is on, which is stricter
+  # than libpq's `require` (encrypt, do not verify). The modes below are spelled out so that the
+  # name in the URL means what libpq means by it, and so that a verification mode can never
+  # quietly become encryption without verification.
+  defp ssl_options(params, host) do
+    case Map.get(params, "sslmode") do
+      # No sslmode given: plaintext, like a bare `psql` with no SSL configured. The default has
+      # to stay usable against a server built with `ssl = off`, which is the RHEL and Ubuntu
+      # default, so TLS is never attempted implicitly.
+      nil ->
+        []
 
-  defp merge_query(opts, query) do
-    params = URI.decode_query(query)
-    ssl = ssl_options(params)
-    Keyword.merge(opts, ssl)
-  end
-
-  defp ssl_options(params) do
-    case Map.get(params, "sslmode", "prefer") do
       "disable" ->
         [ssl: false]
 
       "allow" ->
         [ssl: false]
 
+      # libpq would try TLS and fall back to plaintext. Silently falling back is how a
+      # connection that was meant to be encrypted ends up unencrypted, so `prefer` is treated
+      # as `require`: encrypted, and loud if impossible.
       "prefer" ->
-        []
+        [ssl: [verify: :verify_none]]
 
       "require" ->
-        [ssl: true]
+        [ssl: [verify: :verify_none]]
 
       "verify-ca" ->
-        [ssl: true, ssl_opts: [verify: :verify_peer, cacertfile: params["sslrootcert"]]]
+        [
+          ssl:
+            [verify: :verify_peer, cacertfile: root_certificate!(params, "verify-ca")] ++
+              no_hostname_check()
+        ]
 
       "verify-full" ->
+        # The name that has to match the certificate is the one the connection is opened to,
+        # which is the authority unless `?host=` replaced it. Without this the mode would verify
+        # the chain but not the hostname, which is `verify-ca` wearing a stronger name.
         [
-          ssl: true,
-          ssl_opts: [
+          ssl: [
             verify: :verify_peer,
-            cacertfile: params["sslrootcert"],
-            server_name_indication: params["host"]
+            cacertfile: root_certificate!(params, "verify-full"),
+            server_name_indication: String.to_charlist(host)
           ]
         ]
 
       other ->
         raise ArgumentError, "unsupported sslmode: #{inspect(other)}"
+    end
+  end
+
+  # `verify-ca` checks the chain and not the name. Erlang verifies the peer hostname whenever
+  # `verify_peer` is set together with a server name, so the matcher is replaced with one that
+  # accepts any name. The chain is still verified; that is the difference between the two modes.
+  defp no_hostname_check do
+    [customize_hostname_check: [match_fun: fn _reference, _presented -> true end]]
+  end
+
+  defp root_certificate!(params, mode) do
+    case params["sslrootcert"] do
+      nil ->
+        raise ArgumentError, "sslmode=#{mode} requires sslrootcert=/path/to/ca.pem"
+
+      path ->
+        path
     end
   end
 end

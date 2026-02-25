@@ -13,7 +13,7 @@ endif
 
 .PHONY: help deps compile format check-format test test-unit test-integration test-conformance \
         test-protocol test-kv test-cas test-counters test-expiration test-differential \
-        workload migration-rehearsal \
+        workload migration-rehearsal deployment-rehearsal check-sslmode \
         conformance-verify conformance-selftest migrate seed dev-kv run sbom release clean
 
 help:
@@ -57,6 +57,12 @@ workload: ## Run the synthetic application workload against a running server
 
 migration-rehearsal: ## Export, re-import and verify a collection end to end
 	DATABASE_URL=$(DATABASE_URL) mix run scripts/migration_rehearsal.exs
+
+deployment-rehearsal: ## Start two gateways against one database and prove the deployment works
+	./scripts/deployment_rehearsal.sh
+
+check-sslmode: ## Show what each sslmode does against the local PostgreSQL
+	./scripts/check_sslmode.sh
 
 test-conformance: conformance-verify conformance-selftest ## Run every conformance suite against KV_TARGET
 	$(CONFORMANCE)

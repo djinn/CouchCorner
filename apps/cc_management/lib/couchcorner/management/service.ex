@@ -23,14 +23,37 @@ defmodule CouchCorner.Management.Service do
   alias CouchCorner.Storage.Catalog
   alias CouchCorner.Topology
 
-  @doc "Handle one parsed HTTP request."
+  @doc """
+  Handle one parsed HTTP request.
+
+  `/couchcorner/v1/health` is deliberately unauthenticated and returns nothing about the data:
+  orchestrators and load balancers need a readiness signal that does not require a credential,
+  and a probe that carries one is a credential in `/proc` on every node. It reports the database
+  reachability, because a gateway that cannot reach PostgreSQL is not ready even though its
+  listener is up.
+  """
   @spec handle(HTTP.Request.t(), keyword()) ::
           {non_neg_integer(), [{String.t(), String.t()}], iodata()}
+  def handle(%HTTP.Request{method: "GET", path: path}, _opts)
+      when path in ["/couchcorner/v1/health", "/couchcorner/v1/health/"] do
+    health()
+  end
+
   def handle(request, _opts) do
     with {:ok, user} <- authenticate(request) do
       route(request, user)
     else
       {:error, error} -> error_response(error)
+    end
+  end
+
+  defp health do
+    case CouchCorner.Storage.Pools.query(:admin, "SELECT 1", [], timeout: 1_000) do
+      {:ok, _} ->
+        json(200, %{"status" => "ok", "version" => Topology.Node.version()})
+
+      {:error, _} ->
+        json(503, %{"status" => "degraded", "version" => Topology.Node.version()})
     end
   end
 

@@ -65,4 +65,18 @@ defmodule CouchCorner.Core.ConfigTest do
     assert config["server"]["kv"]["port"] == 11_211
     assert config["compatibility"]["durability_profile"] == :synchronous_standby
   end
+
+  test "an enumerated environment value must be one of the allowed atoms" do
+    System.put_env("CC_LOG_LEVEL", "warning")
+    on_exit(fn -> System.delete_env("CC_LOG_LEVEL") end)
+
+    assert Config.env_enum("CC_LOG_LEVEL", [:debug, :info, :warning], :info) == :warning
+    assert Config.env_enum("CC_LOG_LEVEL_UNSET", [:debug, :info], :info) == :info
+
+    System.put_env("CC_LOG_LEVEL", "verbose")
+
+    assert_raise ArgumentError, ~r/must be one of debug, info, warning/, fn ->
+      Config.env_enum("CC_LOG_LEVEL", [:debug, :info, :warning], :info)
+    end
+  end
 end

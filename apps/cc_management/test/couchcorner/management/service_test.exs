@@ -39,6 +39,13 @@ defmodule CouchCorner.Management.ServiceTest do
     {:ok, bucket: bucket}
   end
 
+  test "the health endpoint answers without authentication and without data", %{port: port} do
+    {200, _headers, body} = request(port, "GET", "/couchcorner/v1/health", [], nil, auth: nil)
+    assert body["status"] == "ok"
+    assert body["version"] =~ ~r/^\d+\.\d+/
+    assert Map.keys(body) |> Enum.sort() == ["status", "version"]
+  end
+
   test "an unauthenticated request is refused with a challenge", %{port: port} do
     {status, headers, body} = request(port, "GET", "/pools", [], nil, auth: nil)
     assert status == 401

@@ -60,24 +60,43 @@ case Users.get(username) do
     {:ok, _} = Users.create(username, password, roles: ["cluster_admin"])
 end
 
-{:ok, _} =
-  Supervisor.start_link(
-    [
-      CouchCorner.Protocol.Listener.child_spec(ref: :cc_dev_kv, port: kv_port, num_acceptors: 4),
-      CouchCorner.SQLPP.Listener.child_spec(ref: :cc_dev_query, port: query_port, num_acceptors: 4),
-      CouchCorner.Management.Listener.child_spec(
-        ref: :cc_dev_management,
-        port: mgmt_port,
-        num_acceptors: 4
+# `mix run` starts the umbrella's applications first, and `:couchcorner` is now one of them: in
+# dev it binds listeners by itself. Starting a second set on the same ports is an `eaddrinuse`
+# that looks like a broken development environment, so the listeners below are only started when
+# the application has not already bound them (for example under `mix run --no-start`).
+own_listeners =
+  if CouchCorner.Application.bound_port(:cc_kv_plaintext) == :undefined do
+    {:ok, _} =
+      Supervisor.start_link(
+        [
+          CouchCorner.Protocol.Listener.child_spec(
+            ref: :cc_dev_kv,
+            port: kv_port,
+            num_acceptors: 4
+          ),
+          CouchCorner.SQLPP.Listener.child_spec(
+            ref: :cc_dev_query,
+            port: query_port,
+            num_acceptors: 4
+          ),
+          CouchCorner.Management.Listener.child_spec(
+            ref: :cc_dev_management,
+            port: mgmt_port,
+            num_acceptors: 4
+          )
+        ],
+        strategy: :one_for_one
       )
-    ],
-    strategy: :one_for_one
-  )
+
+    :started
+  else
+    :already_running
+  end
 
 IO.puts(
   "CouchCorner KV on 127.0.0.1:#{kv_port}, SQL++ on 127.0.0.1:#{query_port} " <>
     "and management on 127.0.0.1:#{mgmt_port}, " <>
-    "bucket #{bucket}, user #{username}"
+    "bucket #{bucket}, user #{username} (listeners: #{own_listeners})"
 )
 
 Process.sleep(:infinity)

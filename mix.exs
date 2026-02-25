@@ -1,7 +1,7 @@
 defmodule CouchCorner.MixProject do
   use Mix.Project
 
-  @version "0.9.0"
+  @version "0.13.0"
   @source_url "https://github.com/djinn/CouchCorner"
 
   def project do

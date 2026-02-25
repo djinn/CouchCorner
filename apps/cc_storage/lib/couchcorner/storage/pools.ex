@@ -75,10 +75,26 @@ defmodule CouchCorner.Storage.Pools do
       {:error, %{postgres: %{code: code, message: message}}} ->
         {:error, Error.new(:internal, details: %{pg_code: code, message: message})}
 
+      # A pool that cannot hand out a connection is not an internal error: the database is
+      # unreachable, overloaded or still connecting. Saying `temp_failure` is what lets a caller
+      # (and an operator reading the log) tell "try again" apart from "this statement is wrong".
+      {:error, %DBConnection.ConnectionError{} = reason} ->
+        {:error,
+         Error.new(:temp_failure,
+           message: "database unavailable: #{first_line(reason.message)}",
+           details: %{reason: reason.reason}
+         )}
+
       {:error, reason} ->
         {:error, Error.from_reason(reason)}
     end
   end
+
+  defp first_line(message) when is_binary(message) do
+    message |> String.split("\n", parts: 2) |> hd()
+  end
+
+  defp first_line(_), do: "no detail"
 
   @doc "Run a query and raise on failure. Only for internal, trusted statements."
   @spec query!(atom(), String.t(), list(), keyword()) :: Postgrex.Result.t()

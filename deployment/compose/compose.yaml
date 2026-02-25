@@ -1,29 +1,43 @@
 name: couchcorner
 
-# Development topology: PostgreSQL, one gateway, an optional pinned reference Couchbase server
-# for differential runs, Toxiproxy for fault injection, and a Prometheus scrape target.
+# A complete CouchCorner deployment for evaluation and development: PostgreSQL 17 and one
+# gateway. This is the fastest way to see the server answer a KV, SQL++ and management request.
 #
 #   docker compose -f deployment/compose/compose.yaml up -d --build
-#   open http://127.0.0.1:8091  (console, user: Administrator, password: password)
+#   curl http://127.0.0.1:8091/couchcorner/v1/health
+#   curl -u application:password http://127.0.0.1:8091/pools
+#
+# The password below is a development default and is written in the file on purpose. Change it,
+# or supply CC_SEED_PASSWORD in the environment, before the ports are reachable by anything but
+# your own machine.
+#
+# Optional profiles:
+#   reference  a pinned Couchbase Community 7.6 server for differential conformance runs
+#   chaos      Toxiproxy, for fault-injection runs
+#
+# TLS is deliberately absent here: generate certificates, mount them, and drop
+# CC_ALLOW_PLAINTEXT to run the production transport. See docs/deployment.md.
 
 services:
   postgres:
     image: postgres:17.2-bookworm
     environment:
       POSTGRES_USER: couchcorner
-      POSTGRES_PASSWORD: couchcorner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-couchcorner}
       POSTGRES_DB: couchcorner
       POSTGRES_INITDB_ARGS: "--data-checksums"
     command:
       - postgres
       - -c
-      - max_connections=300
+      - max_connections=200
       - -c
-      - shared_buffers=1GB
+      - shared_buffers=512MB
       - -c
       - synchronous_commit=on
+      - -c
+      - checkpoint_completion_target=0.9
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -33,6 +47,7 @@ services:
       retries: 20
 
   couchcorner:
+    image: ${COUCHCORNER_IMAGE:-couchcorner:0.13.0}
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
@@ -40,21 +55,30 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://couchcorner:couchcorner@postgres:5432/couchcorner
+      DATABASE_URL: postgres://couchcorner:${POSTGRES_PASSWORD:-couchcorner}@postgres:5432/couchcorner
       CC_ALLOW_PLAINTEXT: "true"
-      CC_ADVERTISED_HOST: 127.0.0.1
-      CC_START_LISTENERS: "true"
-      CC_DURABILITY_PROFILE: single-primary
+      # An SDK must be told a host it can reach. In compose that is localhost, because the
+      # published ports are what a client on this machine dials.
+      CC_ADVERTISED_HOST: ${CC_ADVERTISED_HOST:-127.0.0.1}
       CC_AUTO_MIGRATE: "true"
       CC_AUTO_SEED: "true"
+      CC_SEED_USERNAME: ${CC_SEED_USERNAME:-application}
+      CC_SEED_PASSWORD: ${CC_SEED_PASSWORD:-password}
+      CC_DURABILITY_PROFILE: single-primary
+      CC_POOL_KV: "16"
+      CC_POOL_QUERY: "8"
+      CC_POOL_ADMIN: "4"
+      CC_POOL_MIGRATION: "4"
     ports:
       - "11210:11210"
-      - "11207:11207"
       - "8091:8091"
-      - "18091:18091"
       - "8093:8093"
-      - "18093:18093"
-      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:8091/couchcorner/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
 
   # Reference server. Pin the tag; never test against "latest". Community edition is used for
   # the development profile; features unavailable in CE are excluded from the certified set.

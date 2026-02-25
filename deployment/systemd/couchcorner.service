@@ -1,0 +1,44 @@
+[Unit]
+Description=CouchCorner gateway (Couchbase-compatible API on PostgreSQL)
+Documentation=file:/opt/couchcorner/DEPLOYMENT.md
+After=network-online.target postgresql-17.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=couchcorner
+Group=couchcorner
+WorkingDirectory=/opt/couchcorner
+EnvironmentFile=/etc/couchcorner/couchcorner.env
+
+# `start` execs into the BEAM and stays in the foreground, which is exactly what Type=simple
+# wants. It is not a daemonising wrapper: if the BEAM exits, the unit exits.
+ExecStart=/opt/couchcorner/bin/couchcorner start
+# `stop` asks the running node to shut down through its own distribution channel, so the
+# supervision tree stops in order instead of being killed.
+ExecStop=/opt/couchcorner/bin/couchcorner stop
+
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=60s
+
+# One file descriptor per connection, plus ports, timers and files the BEAM keeps open.
+LimitNOFILE=65536
+Environment=ERL_MAX_PORTS=65536
+
+# The BEAM allocates a lot of anonymous memory and maps its own binaries; it needs write access
+# to its own tmp directory and nothing else.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/couchcorner/tmp
+RestrictSUIDSGID=true
+LockPersonality=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=couchcorner
+
+[Install]
+WantedBy=multi-user.target

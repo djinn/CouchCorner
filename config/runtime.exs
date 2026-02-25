@@ -4,13 +4,28 @@ import Config
 # release is deployable without rebuilding. Unknown configuration keys are rejected by
 # CouchCorner.Core.Config.schema!/1 before this happens; see docs/operations.md.
 
+# Logging is the first thing an operator turns up when something is wrong, so it is a runtime
+# setting rather than a build-time one: CC_LOG_LEVEL=debug and restart.
+config :logger,
+  level:
+    CouchCorner.Core.Config.env_enum(
+      "CC_LOG_LEVEL",
+      [:debug, :info, :warning, :error],
+      Application.get_env(:logger, :level, :info)
+    )
+
+# `runtime.exs` is evaluated by Mix in dev and test as well as by a release at boot, so a value
+# that is already configured (a test database, a small pool budget) is the default here rather
+# than being overwritten with nothing. An environment variable still wins.
+sizes = Application.get_env(:cc_storage, :pool_sizes, %{kv: 32, query: 16, admin: 4, migration: 8})
+
 config :cc_storage,
-  database_url: System.get_env("DATABASE_URL"),
+  database_url: System.get_env("DATABASE_URL") || Application.get_env(:cc_storage, :database_url),
   pool_sizes: %{
-    kv: CouchCorner.Core.Config.env_int("CC_POOL_KV", 32),
-    query: CouchCorner.Core.Config.env_int("CC_POOL_QUERY", 16),
-    admin: CouchCorner.Core.Config.env_int("CC_POOL_ADMIN", 4),
-    migration: CouchCorner.Core.Config.env_int("CC_POOL_MIGRATION", 8)
+    kv: CouchCorner.Core.Config.env_int("CC_POOL_KV", Map.get(sizes, :kv, 32)),
+    query: CouchCorner.Core.Config.env_int("CC_POOL_QUERY", Map.get(sizes, :query, 16)),
+    admin: CouchCorner.Core.Config.env_int("CC_POOL_ADMIN", Map.get(sizes, :admin, 4)),
+    migration: CouchCorner.Core.Config.env_int("CC_POOL_MIGRATION", Map.get(sizes, :migration, 8))
   }
 
 config :cc_auth,
@@ -40,8 +55,6 @@ config :cc_management,
   management_port: CouchCorner.Core.Config.env_int("CC_MANAGEMENT_PORT", 18_091),
   management_plaintext_port: CouchCorner.Core.Config.env_int("CC_MANAGEMENT_PLAINTEXT_PORT", 8_091),
   metrics_port: CouchCorner.Core.Config.env_int("CC_METRICS_PORT", 9_090)
-
-config :cc_telemetry, enabled: CouchCorner.Core.Config.env_bool("CC_TELEMETRY", true)
 
 config :couchcorner,
   start_listeners: CouchCorner.Core.Config.env_bool("CC_START_LISTENERS", true),

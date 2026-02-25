@@ -195,6 +195,11 @@ defmodule CouchCorner.Core.Error do
 
     @sensitive ~w(password passwd secret token authorization credential)
 
+    # A struct is a map, but it is not enumerable, so `Map.new/2` raises on it. Connection
+    # errors from Postgrex are exactly this shape, and they arrive on the error path where a
+    # crash would replace a clear failure with a confusing one.
+    def term(%_{} = value), do: value |> Map.from_struct() |> term()
+
     def term(value) when is_map(value) do
       Map.new(value, fn {k, v} ->
         if sensitive?(k), do: {k, "[redacted]"}, else: {k, term(v)}

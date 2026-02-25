@@ -40,4 +40,20 @@ defmodule CouchCorner.Core.ErrorTest do
   test "unknown override keys fail loudly" do
     assert_raise ArgumentError, fn -> Error.new(:internal, bogus: 1) end
   end
+
+  test "a struct reason becomes a typed error instead of crashing the boundary" do
+    reason = %RuntimeError{message: "pool exhausted"}
+
+    error = Error.from_reason(reason)
+
+    assert error.kind == :internal
+    assert error.details.reason[:message] == "pool exhausted"
+  end
+
+  test "secrets in a reason are redacted before they reach a log or a response" do
+    error = Error.from_reason({:error, %{password: "hunter2", host: "db.example"}})
+
+    assert error.details.reason[:password] == "[redacted]"
+    assert error.details.reason[:host] == "db.example"
+  end
 end

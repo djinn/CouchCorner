@@ -231,6 +231,35 @@ defmodule CouchCorner.Core.Config do
     end
   end
 
+  @doc """
+  Read one of a fixed set of atoms from the environment.
+
+  Used for values that must not be turned into atoms from arbitrary input, such as the log
+  level. An unrecognised value raises instead of silently falling back: a deployment that
+  asked for `warning` and got `info` believes it is quieter than it is.
+  """
+  @spec env_enum(String.t(), [atom()], atom()) :: atom()
+  def env_enum(name, allowed, default) do
+    case System.get_env(name) do
+      nil ->
+        default
+
+      "" ->
+        default
+
+      value ->
+        case Enum.find(allowed, fn atom -> Atom.to_string(atom) == value end) do
+          nil ->
+            raise ArgumentError,
+                  "#{name} must be one of #{Enum.map_join(allowed, ", ", &Atom.to_string/1)}, " <>
+                    "got: #{inspect(value)}"
+
+          atom ->
+            atom
+        end
+    end
+  end
+
   @doc "Read a dotted path from a configuration map."
   @spec get(config(), String.t(), term()) :: term()
   def get(config, path, default \\ nil) do
