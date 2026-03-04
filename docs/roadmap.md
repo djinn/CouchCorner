@@ -21,6 +21,7 @@ by an executable test, not by code review alone. This file records the order and
 | L12 | `cc_migration` | Offline round trip verifies chunk hashes, bodies, datatype, flags and absolute expiry; an interrupted import resumes | 2026-01 |
 | L12.5 | `cc_assessor` | Report conforms to specification §21.5; no payload leaves the environment | open |
 | L13a | `cc_management` | An SDK can read `/pools`, a bucket config and the manifest; administration changes are authorised and visible immediately | 2026-02 |
+| L13b | `:couchcorner` release application | A release starts with no Mix, migrates and seeds before binding, answers an unauthenticated health probe; two gateways against one database both boot, share data and survive one being stopped; it can be installed on RDS, RHEL, Ubuntu and Docker | 2026-03 |
 | L13 | Operations | Console, telemetry, runbooks, 72-hour soak harness | open |
 
 ## What each layer taught us
@@ -217,6 +218,29 @@ client, the same way the conformance runner avoids sharing assumptions with the 
 successful `curl` proves the document; it does not prove an SDK boots, and this log does not
 claim it does.
 
+**L13b - the deployment is the release application.** The layer that made this a product rather
+than a tree of libraries was not a feature; it was the removal of Mix from the start path. What
+the layer had to decide:
+
+* listeners bind *after* migrations and seeding, so a health probe cannot go green before the
+  administrator the operator configured exists. Before this, a first boot answered `401` to any
+  client that arrived in the first hundred milliseconds, and that is indistinguishable from a
+  broken deployment.
+* seeding tolerates losing the create race. It did not: a second gateway starting against a fresh
+  database exited with "User already exists", which means a rolling deployment could not scale
+  past one replica. The rehearsal starts both at once precisely to keep that honest.
+* `sslmode` never degrades. `prefer` does not fall back to plaintext, and a verifying mode
+  without a CA file is a configuration error. `scripts/check_sslmode.sh` is the executable
+  version of that paragraph, run against a server with a self-signed certificate so that
+  verification has something to refuse.
+* listeners bind `0.0.0.0` and advertise `CC_ADVERTISED_HOST`. Binding loopback by default is
+  how a container comes up healthy and unreachable.
+
+The first version of this work also found two bugs on the operator path rather than the request
+path: a pool that could not connect raised while formatting its own error (a struct passed to a
+`Map.new/2`), and a Unix-socket URL was silently reinterpreted as TCP. Both are fixed with tests,
+and both were found by trying to deploy rather than by reading the code.
+
 ## Next
 
 1. The assessor (L12.5): discovery inputs, static analysis and the §21.5 report schema.
@@ -229,6 +253,10 @@ claim it does.
    workload profile.
 6. Phoenix LiveView console replacing the interim Plug pages.
 7. Partition-layout decision with workload benchmarks (specification §53).
+8. `cc_telemetry`: the Prometheus endpoint on 9090 that the cluster configuration already
+   advertises (L13). Until then, `docs/operations.md` lists what to alert on instead.
+9. An operator CLI (`doctor`): migrations, seeding and CAS epoch advance without `eval`
+   one-liners; the procedures in `docs/runbooks` are the specification for it.
 
 ## Postscript: two bugs worth remembering
 

@@ -2,8 +2,10 @@
 
 ## Symptom
 
-Gateway metrics show `cc_pg_pool_waiting` rising, KV operations returning `TMPFAIL`, query
-endpoints returning `503`, readiness false.
+The health endpoint returns `503`, KV operations return `TMPFAIL`, query endpoints return `503`,
+and the gateway log says `database unavailable`. There are no gateway metrics in this release
+(9090 is advertised and not served); PostgreSQL's own `pg_stat_activity` is where pool pressure
+shows up.
 
 ## Immediately
 
@@ -16,10 +18,16 @@ endpoints returning `503`, readiness false.
 
 ## After promotion
 
-1. Verify `/couchcorner/v1/ready` on every gateway.
-2. Run `couchcorner doctor` against each gateway. It checks catalog readability, CAS allocator
-   epoch alignment and mutation sequence sanity.
-3. Run a KV round trip and one query from the runbook script.
+1. Verify `GET /couchcorner/v1/health` on every gateway - `200` means the pools reconnected.
+2. Confirm the catalog is readable and the allocator epoch is what you expect:
+
+   ```bash
+   psql "$DATABASE_URL" -tAc 'select epoch, last_cas from cc_system.cas_allocator'
+   psql "$DATABASE_URL" -tAc 'select count(*) from cc_catalog.buckets'
+   ```
+
+3. Run a KV round trip and one query (`scripts/synthetic_workload.py` does both if you want more
+   than one).
 
 ## Do not
 

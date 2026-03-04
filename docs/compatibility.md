@@ -63,13 +63,14 @@ produce the same failure and the same cost (ADR 0009).
 
 | Port | Interface | State |
 | --- | --- | --- |
-| 11210 | KV, plaintext (development only) | implemented |
-| 11207 | KV over TLS | implemented |
+| 11210 | KV, plaintext | implemented; the release starts it only when `CC_ALLOW_PLAINTEXT=true` |
+| — | Unauthenticated health probe | `GET /couchcorner/v1/health` on the management port: `200`/`503`, `status` and `version` only |
+| 11207 | KV over TLS | implemented; the release starts it only when `CC_TLS_CERTFILE` and `CC_TLS_KEYFILE` are set |
 | 8091 | Management and discovery | implemented subset: `/pools`, bucket config, scopes, collections and node services; statistics, rebalance, search, XDCR and RBAC administration are absent |
-| 18091 | Management over TLS | wired in the listener; not exercised by the test suite |
+| 18091 | Management over TLS | served by the release; the TLS transport itself is exercised (a release started TLS-only and answered `/couchcorner/v1/health`), the HTTP surface is the same code as 8091 |
 | 8093 | SQL++ query | implemented for the P0/P1 grammar; verified by conformance `query/` |
 | 18093 | SQL++ query over TLS | implemented |
-| 9090 | Prometheus metrics | not implemented |
+| 9090 | Prometheus metrics | **not implemented**. The port is advertised in `nodes`/`nodesExt` because real 7.6 nodes advertise it; nothing listens |
 | 8094 | Search compatibility | excluded |
 
 ## SQL++ coverage
@@ -133,6 +134,27 @@ An import is a bulk load, not a client write: it allocates a fresh CAS and produ
 journal entry or sequence number. A migration therefore does not preserve source CAS tokens, and
 should not: a CAS from another cluster is an identity claim that means nothing on the target.
 
+## Deployment
+
+Compatibility is not only about requests. An operator replacing Couchbase Community Edition also
+replaces a cluster with a database, and needs to know what the thing they install does.
+
+| Capability | State | Evidence |
+| --- | --- | --- |
+| OTP release that starts without Mix or a toolchain | Implemented | `apps/couchcorner/test`, `scripts/deployment_rehearsal.sh` |
+| Schema migration and first-administrator seeding at boot, safe under concurrency | Implemented | `scripts/deployment_rehearsal.sh` (two gateways, one schema, one user, zero errors) |
+| Migration and seeding complete before listeners bind | Implemented | `apps/couchcorner/test/couchcorner/application_test.exs` (readiness requires a bound listener) |
+| Unauthenticated health probe on the management port | Implemented | `apps/cc_management/test` |
+| TLS-only, plaintext-only or both transports, chosen by configuration | Implemented | verified by starting a release TLS-only and a release plaintext-only; `scripts/check_sslmode.sh` covers the client side |
+| `sslmode` mapping that never silently downgrades | Implemented | `apps/cc_storage/test/couchcorner/storage/url_test.exs`, `scripts/check_sslmode.sh` |
+| Two gateways against one database, no shared Erlang node | Implemented | `scripts/deployment_rehearsal.sh` |
+| Prometheus metrics | Not implemented | roadmap L13 (`cc_telemetry`) |
+| Operator CLI (`doctor`, `couchcorner` subcommands) | Not implemented | roadmap L13; procedures use `bin/couchcorner eval` |
+
+The deployment recipes themselves (RDS, RHEL 9, Ubuntu 24.04, Docker/Compose) are in
+`docs/deployment.md`. They are documentation, not executable cases: what is executable is the
+rehearsal and the sslmode check, which is what the recipes call.
+
 ## Durability
 
 | Requested level | Single PostgreSQL primary | With certified synchronous standby |
@@ -166,6 +188,11 @@ The corpus that currently runs is `conformance/cases/`:
 | `subdocument` | 2 | PASS (single-path and multi-path, roadmap L8) |
 | `query` | 6 | projection of MISSING versus JSON null, parameters, type ordering, aggregation, mutation counts, error categories |
 | `index` | 1 | index invariance across create, mutation and drop; duplicate and unknown-index errors |
+
+Deployment has no conformance suite either — Couchbase defines no `systemd` unit and no
+`sslmode`. Its evidence is executable in a different sense: `scripts/deployment_rehearsal.sh`
+starts two gateways against one database and asserts the properties §"Deployment" claims, and
+`scripts/check_sslmode.sh` connects with each mode and reports what happened.
 
 Offline migration has no conformance suite and cannot have one: Couchbase defines no offline
 export file, so there is no reference behaviour to differ against. Its evidence is the

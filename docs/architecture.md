@@ -19,30 +19,37 @@ committed by PostgreSQL.
 
 ## Supervision tree
 
-`CouchCorner.Application` (in `apps/couchcorner`) starts, in order:
+The release application is `apps/couchcorner`; it is what a deployment starts (ADR 0019). It
+starts, in this order:
 
-1. `CouchCorner.Telemetry.Supervisor` - event handlers and the metrics registry, so that
-   failures elsewhere are observable.
-2. `CouchCorner.Storage.Supervisor` - four bounded `DBConnection` pools (`KV`, `Query`,
-   `Admin`, `Migration`), each a named `Postgrex` pool. A pool that cannot start stops the
-   node: serving without storage would produce false acknowledgements.
-3. `CouchCorner.Topology.Supervisor` - manifest and cluster-config caches (ETS), plus the
-   revision registry.
-4. `CouchCorner.Auth.Supervisor` - the authentication rate limiter table. There is no
-   credential cache: verifiers are read per authentication, so a rotated password takes effect
-   on the next connection (ADR 0009).
-5. `CouchCorner.Consistency.Supervisor` - mutation sequence cache and durability profile.
-6. `CouchCorner.Protocol.Supervisor` - Ranch listeners for KV (TLS and plaintext) and the
-   `ConnectionSupervisor` (`:ranch_conns_sup`) that owns session processes.
-7. `CouchCorner.SQLPP.Supervisor` - query HTTP listener, prepared statement cache, and the
-   bounded query task supervisor.
-8. `CouchCorner.Management.Supervisor` - management and console HTTP listeners.
-9. `CouchCorner.Maintenance.Supervisor` - expiration worker and index worker.
-10. `CouchCorner.Migration.Supervisor` - `DynamicSupervisor` for migration jobs.
-11. `CouchCorner.CLI.Runtime` - only in `couchcorner start`; a no-op elsewhere.
+1. **Migrations**, before any process exists (`CC_AUTO_MIGRATE`), under a transaction-scoped
+   advisory lock so that concurrently starting gateways apply them once.
+2. `CouchCorner.Storage.Pools` - four bounded `Postgrex` pools (`kv`, `query`, `admin`,
+   `migration`), each a named child. A pool that cannot start stops the node: serving without
+   storage would produce false acknowledgements. Sizes come from `CC_POOL_*`; their sum is the
+   connection budget (ADR 0019 §7).
+3. `CouchCorner.Storage.CASAllocator` - reserves blocks of CAS tokens; a restart reserves a new
+   block rather than reusing the unspent tail.
+4. `CouchCorner.Auth.Supervisor` - the authentication rate limiter table. There is no credential
+   cache: verifiers are read per authentication, so a rotated password takes effect on the next
+   connection (ADR 0009).
+5. `CouchCorner.Topology.Supervisor` - manifest and cluster-config caches, and the revision
+   registry.
+6. `CouchCorner.Storage.ExpirationWorker` - bounded physical expiry cleanup (`FOR UPDATE SKIP
+   LOCKED`); logical expiry never depends on it. Disabled with `CC_EXPIRATION_ENABLED=false`.
+7. **Seeding** (`CC_AUTO_SEED`), after storage is up and before any listener binds: the first
+   administrator is created here, idempotently and race-tolerantly.
+8. The **listeners** the configuration asks for, started individually: KV (`cc_kv_tls`,
+   `cc_kv_plaintext`), SQL++ (`cc_query_tls`, `cc_query_plaintext`) and management
+   (`cc_management_tls`, `cc_management_plaintext`). TLS only with a certificate and key,
+   plaintext only with `CC_ALLOW_PLAINTEXT=true`, and a production start with no KV transport is
+   refused rather than coming up unreachable.
 
-Nothing in the tree owns durable state. Restarting any process, or the whole gateway, loses
-only caches; PostgreSQL remains authoritative.
+Binding last is a promise to whoever watches a health probe: `200` on
+`/couchcorner/v1/health` means storage answers *and* a listener is bound *and* seeding finished.
+
+Nothing in the tree owns durable state. Restarting any process, or the whole gateway, loses only
+caches; PostgreSQL remains authoritative.
 
 Statements inside a transaction use the transaction's connection, never `Pools.query/4`. The
 latter checks out a second connection from the same bounded pool, which is invisible in
@@ -153,8 +160,9 @@ Logical vBuckets (1,024) are a protocol concern and never determine physical par
 - A mutation is acknowledged only after PostgreSQL reports `COMMIT`.
 - CAS tokens come from a durable allocator that reserves blocks under a row lock; a gateway
   restart reserves a new block, so tokens are never reused. A restore safety epoch can be
-  advanced by an operator (`couchcorner doctor --advance-cas-epoch`) after restoring an older
-  backup, which invalidates tokens issued by the lost timeline.
+  advanced by an operator (`CouchCorner.Storage.CASAllocator.advance_epoch/1`, through the
+  release's `eval`; see `docs/runbooks/cas-epoch.md`) after restoring an older backup, which
+  invalidates tokens issued by the lost timeline.
 - Mutation sequences are allocated inside the mutating transaction under a per-vBucket row
   lock, so sequence order is consistent with commit order for that vBucket.
 - Durability levels map to deployment profiles, not wishes. A level the deployment cannot

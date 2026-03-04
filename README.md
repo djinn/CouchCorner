@@ -2,14 +2,39 @@
 
 Couchbase-compatible database server built on PostgreSQL.
 
-CouchCorner lets applications that use Couchbase Server 7.6 keep their existing SDKs, data
-model and SQL++ queries, while PostgreSQL provides storage, indexing, transactions and
-durability.
+CouchCorner lets an application written for Couchbase Server 7.6 keep its data model, its
+binary-protocol clients and its SQL++ queries, while PostgreSQL provides storage, indexing,
+transactions and durability.
 
 ```
 Couchbase SDK  ──►  CouchCorner gateway (Elixir/OTP)  ──►  PostgreSQL 17
    (unmodified)      KV 11207 · query 18093 · mgmt 18091
 ```
+
+## Running it
+
+**[docs/deployment.md](docs/deployment.md) is the deployment guide**, and it is the document to
+read first if you are moving an application off Couchbase Community Edition. It covers, with the
+commands that were actually run:
+
+* **Amazon RDS for PostgreSQL** — parameter groups, `rds.force_ssl`, the CA bundle and the
+  `sslmode` that verifies it;
+* **PostgreSQL 17 on Red Hat Enterprise Linux 9** — PGDG, `pg_hba`, firewalld, SELinux, a systemd
+  unit;
+* **PostgreSQL 17 on Ubuntu 24.04** — the same shape, with the paths that distribution uses;
+* **Docker and Compose** — the release image, one gateway, or PostgreSQL and the gateway together;
+* **cutting over from Couchbase** — `cbexport`, `scripts/import_docs.py`, a write-freeze
+  runbook, and an honest list of what does not survive the move.
+
+The fastest look at a working deployment:
+
+```bash
+docker compose -f deployment/compose/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:8091/couchcorner/v1/health
+# {"status":"ok","version":"7.6.0"}
+```
+
+A deployment is two things: this release and a PostgreSQL database. There is no other state.
 
 ## Status
 
@@ -31,6 +56,9 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | SQL++ lexer, parser, compiler, executor and `8093` query service | Implemented | `apps/cc_sqlpp/test`, conformance `query/` |
 | Secondary indexes: catalog, build states, per-partition concurrent builds, index invariance | Implemented | `apps/cc_index/test`, conformance `index/` |
 | Management API: `/pools`, bucket config, scopes, collections, node services; no statistics, rebalance or RBAC administration | Implemented | `apps/cc_management/test`, `docs/decisions/0018` |
+| Release application: OTP release, migrations and seeding before listeners, unauthenticated health probe, TLS-or-plaintext transport selection | Implemented | `apps/couchcorner/test`, `scripts/deployment_rehearsal.sh`, `docs/decisions/0019` |
+| Deployment recipes: RDS, PostgreSQL 17 on RHEL 9, PostgreSQL 17 on Ubuntu 24.04, Docker/Compose | Documented and rehearsed | `docs/deployment.md`, `deployment/` |
+| Prometheus metrics on 9090 | Advertised, not implemented | roadmap L13 |
 | Offline migration: export, resumable import, file and imported-data verification | Implemented | `apps/cc_migration/test`, `docs/decisions/0017` |
 | Assessor (static + workload qualification) | Not implemented | roadmap L12.5 |
 | DCP consumer (online, shadow and reverse migration) | Not implemented | roadmap L12 extension |
@@ -50,26 +78,34 @@ export DATABASE_URL=postgres://couchcorner:couchcorner@127.0.0.1/couchcorner
 
 mix deps.get
 mix cc.migrate                 # apply storage schema
-mix cc.seed                    # create the default bucket, scope, collection and app user
+CC_SEED_PASSWORD='change-me' mix cc.seed   # default keyspace + one administrator
 iex -S mix                     # boots the gateway (KV 11210/11207, query 8093, mgmt 8091)
 ```
 
-Then, with an unmodified Couchbase SDK:
+Without `CC_SEED_PASSWORD`, `mix cc.seed` generates a password and prints it once. Pick one, or
+use `CC_AUTO_SEED` in a container; see `docs/deployment.md` §2.5.
+
+An application keeps its connection string (`couchbase://host` for KV, `http://host:8093` for
+SQL++), its data model and its queries. What is verified end to end today is the wire, not the
+SDK: this is the conformance suite's own client, which shares no code with the server.
 
 ```python
-from couchbase.cluster import Cluster
-from couchbase.auth import PasswordAuthenticator
-from couchbase.options import ClusterOptions
+import sys; sys.path.insert(0, "conformance")
+import memcached
 
-cluster = Cluster("couchbase://127.0.0.1",
-                  ClusterOptions(PasswordAuthenticator("application", "password")))
-collection = cluster.bucket("default").default_collection()
-collection.upsert("customer-001", {"name": "Alice", "city": "Melbourne"})
-print(collection.get("customer-001").content_as[dict])
+kv = memcached.connect("127.0.0.1", 11210, "application", "change-me", "default")
+kv.set(b"customer-001", b'{"name":"Alice","city":"Melbourne"}', flags=0, expiry=0)
+print(kv.get(b"customer-001").value)
+# b'{"name":"Alice","city":"Melbourne"}'
 ```
 
+An official SDK bootstraps through the management endpoint, which is implemented
+(`docs/decisions/0018.md`); the Python SDK build available while writing this aborts in its own
+connection-string parser before it opens a socket, so the SDK path is an open item rather than a
+claim. `docs/compatibility.md` says exactly which parts of the interface are measured.
+
 Docker Compose, including a pinned reference Couchbase server for differential runs, lives in
-`deployment/compose/`.
+`deployment/compose/`; the deployment guide walks through it in §6.
 
 ## Repository layout
 

@@ -88,6 +88,43 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   one bucket summary instead of two that drift.
 - `scripts/query_server.exs` starts the management endpoint on `8091` alongside KV and SQL++.
 
+- `couchcorner`: the release application. `apps/couchcorner` is the deployment unit: PostgreSQL
+  pools, CAS allocator, auth and topology supervisors, the expiration worker and the listeners
+  the configuration asks for, with no Mix and no toolchain at runtime. Startup order is
+  migrations, storage, seeding, listeners — so an unauthenticated health probe cannot report
+  ready before the administrator the operator configured exists.
+- `couchcorner`: `CC_AUTO_MIGRATE` and `CC_AUTO_SEED` for container and automated installs.
+  Seeding refuses to start without `CC_SEED_PASSWORD` (it does not generate a password into a
+  log), leaves an existing user alone unless `CC_SEED_ROTATE=true`, and treats losing a
+  concurrent create race as success so a rolling deployment can scale past one replica.
+- `couchcorner`: `CouchCorner.Health` and `GET /couchcorner/v1/health` — an unauthenticated probe
+  returning `status` and `version` only, `503` when storage is unreachable. This is what the
+  container `HEALTHCHECK`, the systemd unit and a load balancer should use.
+- `cc_storage`: `CC_BIND_ADDRESS`-driven listener binding in the release (`0.0.0.0` by default):
+  a listener bound to loopback is a container that is healthy and unreachable.
+- `cc_storage`: URL parsing now honours libpq's `?host=/var/run/postgresql` (a Unix socket
+  directory) and `?host=other.example`, instead of silently connecting to `127.0.0.1`.
+- `cc_storage`: `sslmode` is mapped explicitly and never downgrades. `require` encrypts without
+  verifying, `prefer` is treated as `require` rather than falling back to plaintext,
+  `verify-ca`/`verify-full` verify the chain (and, for `verify-full`, the hostname that was
+  dialled) and are refused without `sslrootcert`. Twelve tests cover the modes.
+- `cc_storage`: connection failures are reported as `temp_failure` with the pool reason, not as
+  an internal error, so callers can tell "retry" from "this statement is wrong".
+- `deployment/`: a Dockerfile that builds and runs the OTP release as an unprivileged user, a
+  compose file with PostgreSQL 17 and optional reference/chaos profiles, a systemd unit, an
+  annotated environment file and a PostgreSQL tuning drop-in.
+- `docs/deployment.md`: the deployment guide — Amazon RDS for PostgreSQL, PostgreSQL 17 on
+  RHEL 9, PostgreSQL 17 on Ubuntu 24.04, and Docker/Compose, plus a cutover runbook from
+  Couchbase Community Edition and an explicit list of what is not implemented.
+- `scripts/import_docs.py`: imports `cbexport json --format lines --include-key` output into a
+  collection over the KV protocol, preserving bodies, flags and expiry, with `--limit`,
+  `--threads`, `--dry-run` and `--verify`.
+- `scripts/deployment_rehearsal.sh`: two gateways, one database, started at the same time —
+  both migrate and seed, one writes and the other reads, stopping one leaves the other serving,
+  restarting it comes back healthy, and exactly one schema and one administrator exist.
+- `scripts/check_sslmode.sh`: connects with each `sslmode` and reports whether the session was
+  encrypted, refused, or refused at configuration time.
+
 - `scripts/synthetic_workload.py`: an application-shaped workload (concurrent profile load,
   compare-and-swap updates, counters, subdocuments, TTL sessions, SQL++ aggregations and an index
   created under load) that asserts its own invariants and reports per-operation latency. Unlike a
@@ -111,6 +148,13 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   from the same pool, removing a deadlock path under concurrent catalog changes.
 - Subdocument `ARRAY_ADD_UNIQUE` on a path whose parent is missing returns
   `SUBDOC_PATH_NOT_FOUND` instead of creating an empty array.
+- Error formatting no longer raises on a struct reason. A pool that could not connect was
+  turned into an error whose details were built with `Map.new/2` over a `DBConnection`
+  struct — the error path crashed while describing a failure, which is the worst place to crash.
+- Seeding two gateways at once no longer fails the second one with "User application already
+  exists"; the loser of the race logs the truth and continues.
+- Listeners bind after seeding. Before this, a first boot answered `401` for the first hundred
+  milliseconds after reporting healthy — indistinguishable, from outside, from a broken deploy.
 - Expiration cleanup selects a bounded batch with `FOR UPDATE SKIP LOCKED` and deletes each row by
   `(collection_id, document_key)`, never by `ctid`: `ctid` is unique only within a partition and
   a partition-wide delete would remove unrelated documents.
