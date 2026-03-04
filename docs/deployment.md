@@ -643,8 +643,10 @@ unauthenticated health endpoint (falling back to TLS when no plaintext listener 
 docker build -f deployment/docker/Dockerfile -t couchcorner:0.13.0 .
 ```
 
-An image is ~110 MB compressed. The release's own `tmp` directory is the only writable path it
-needs, so a read-only root filesystem works with `--tmpfs /opt/couchcorner/tmp`.
+The image in this repository was built and run while preparing this guide (with `podman`; the
+environment had no Docker daemon, and the file is ordinary Dockerfile syntax). The release's own
+`tmp` directory is the only writable path it needs, so a read-only root filesystem works with
+`--tmpfs /opt/couchcorner/tmp`.
 
 ### 6.2 Run one gateway
 
@@ -913,6 +915,8 @@ Known and intentional differences, so that they are not surprises during cutover
   `indexStatus`, not through `system:indexes`.
 * **Query memory quota** is not configurable per request in this release (roadmap L13); the
   PostgreSQL settings in §4.3 are the knob.
+* **Reserved words as field names need backticks**, exactly as in N1QL: ``d.`where` `` parses,
+  `d.where` is a syntax error at the keyword.
 
 ---
 
@@ -1052,7 +1056,38 @@ Run it against your own build before you trust this document:
 make deployment-rehearsal
 ```
 
-### 8.7 Conformance
+### 8.7 The image
+
+Built and started against the PostgreSQL from §5, with no Docker daemon involved:
+
+```
+$ podman build --network=host -f deployment/docker/Dockerfile -t couchcorner:0.13.0 .
+Successfully tagged localhost/couchcorner:0.13.0
+
+$ podman run -d --network=host -e DATABASE_URL=... -e CC_AUTO_MIGRATE=true -e CC_AUTO_SEED=true \
+    -e CC_ALLOW_PLAINTEXT=true couchcorner:0.13.0
+$ curl -fsS http://127.0.0.1:8091/couchcorner/v1/health
+{"status":"ok","version":"7.6.0"}
+$ podman logs cc-container | tail -3
+[info] keyspace ready: default._default._default
+[info] created administrative user application
+[info] CouchCorner started: database=... listeners=[cc_kv_plaintext=11510, cc_query_plaintext=8393, cc_management_plaintext=8391]
+```
+
+and from a client, against the container's ports:
+
+```
+set: 0
+get: b'{"where":"container","n":1}'
+query: (200, [1])
+pools: 200
+```
+
+The `HEALTHCHECK` is honoured by Docker; `podman build` warns that it is dropping it because the
+default OCI image format does not carry that instruction. If you build with podman and rely on
+the health status, add `--format docker`.
+
+### 8.8 Conformance
 
 ```bash
 CONFORMANCE_PYTHON=/path/to/venv/bin/python make test-conformance KV_TARGET=127.0.0.1:11210
