@@ -1087,7 +1087,43 @@ The `HEALTHCHECK` is honoured by Docker; `podman build` warns that it is droppin
 default OCI image format does not carry that instruction. If you build with podman and rely on
 the health status, add `--format docker`.
 
-### 8.8 Conformance
+### 8.8 A pristine PostgreSQL, built the way the recipes describe
+
+The RHEL and Ubuntu recipes were exercised against a server created from nothing on this
+workstation: `initdb`, the tuning drop-in from `deployment/postgres/99-couchcorner.conf`, one
+plain `LOGIN` role owning one database, and then the release pointed at it with
+`CC_AUTO_MIGRATE=true CC_AUTO_SEED=true`:
+
+```
+$ initdb -D /tmp/pgdeploytest -U postgres --auth-host=scram-sha-256
+$ cp deployment/postgres/99-couchcorner.conf /tmp/pgdeploytest/conf.d/
+$ psql -h /tmp -p 55432 -U postgres \
+    -c "CREATE ROLE couchcorner LOGIN PASSWORD '...'" \
+    -c "CREATE DATABASE couchcorner OWNER couchcorner"
+$ /opt/couchcorner/bin/couchcorner start        # CC_AUTO_MIGRATE=true CC_AUTO_SEED=true
+[info] applied migrations: 0001_system.sql ... 0006_query_functions.sql
+[info] created administrative user application
+[info] CouchCorner started: listeners=[cc_kv_plaintext=11610, cc_query_plaintext=8493, cc_management_plaintext=8491]
+
+$ curl -fsS http://127.0.0.1:8491/couchcorner/v1/health
+{"status":"ok","version":"7.6.0"}
+
+get:   b'{"site":"whitefield","bikes":2}'          # KV write and read
+query: (200, [2])                                   # SQL++ against the same document
+pools: 200   bucketconfig: 200                      # authenticated management
+```
+
+Three things this shows that the recipes depend on: the schema needs no extension and no
+superuser (the role is `LOGIN` and owns the database, nothing else); the tuning file applies to a
+stock PostgreSQL 17 without an unknown-setting error; and migrations plus seeding on a fresh
+database produce a cluster that answers a client immediately.
+
+Deliberately refusing to start is also exercised: a release started with neither TLS files nor
+`CC_ALLOW_PLAINTEXT` exits with `No KV transport is enabled. Either configure TLS ... or set
+CC_ALLOW_PLAINTEXT=true`, followed by the crash dump that any refused OTP boot produces. The
+message is the part to read; the dump is the messenger.
+
+### 8.9 Conformance
 
 ```bash
 CONFORMANCE_PYTHON=/path/to/venv/bin/python make test-conformance KV_TARGET=127.0.0.1:11210
@@ -1195,7 +1231,7 @@ that failed: `durability_impossible`, `migration failed`, `seed`, `CAS value spa
 | `sslmode=verify-full` fails but `require` works | The name you dialled is not in the certificate, or the CA is not the one in `sslrootcert` | Dial the certificate's name; use the RDS bundle |
 | First request after boot is `401`, then works | You are running a release older than 0.13.0, where listeners bound before seeding | Upgrade; current releases seed before binding |
 | Second gateway on one host dies with `the name couchcorner@host seems to be in use` | The release uses a short Erlang node name by default | `RELEASE_DISTRIBUTION=name`, `RELEASE_NODE=other@127.0.0.1`, distinct ports (§4.6) |
-| Gateway boots, then exits with `No KV transport is enabled` | Production start with neither TLS files nor `CC_ALLOW_PLAINTEXT=true` | Configure TLS, or set plaintext deliberately |
+| Gateway boots, then exits with `No KV transport is enabled` (followed by a crash dump) | Production start with neither TLS files nor `CC_ALLOW_PLAINTEXT=true`. The dump is what a refused OTP boot always prints; the sentence above it is the diagnosis | Configure TLS, or set plaintext deliberately |
 | Clients connect, then fail on refresh | The advertised host is not reachable from the client | Fix `CC_ADVERTISED_HOST`; it is what clients are told to dial |
 | `durability_impossible` on writes | The application asks for `persist_to(2)`/`replicate_to(2)` and the profile is `single-primary` | Either the application does not need it, or the deployment needs replication and a profile that promises it |
 | Import writes 0 documents and reports skipped | Documents already exist and the default is `ON CONFLICT DO NOTHING` | Re-import into an empty collection, or use the `:replace` option deliberately |
