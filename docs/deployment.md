@@ -27,6 +27,26 @@ too, so you can re-run it on your own hardware instead of trusting mine.
 Everything here assumes release `0.13.0`. `docs/operations.md` is the short reference; this
 document is the long one.
 
+### The five-minute version
+
+If you want to see whether this is worth reading the rest of, run it on a laptop:
+
+```bash
+docker compose -f deployment/compose/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:8091/couchcorner/v1/health
+# {"status":"ok","version":"7.6.0"}
+curl -fsS -u application:password http://127.0.0.1:8091/pools/default/buckets/default
+# {"name":"default","bucketCapabilities":["collections",...],"vBucketServerMap":{...1024 entries...}}
+```
+
+That is PostgreSQL 17, one gateway, migrations applied, an administrator created and all three
+protocols listening — the same process shape as the RDS and VM recipes below, with the TLS and
+the sizing taken out. `make deployment-rehearsal` goes further and starts two of them against one
+database; §8 explains what each command proves.
+
+To move real data, read §7. To run this where your PostgreSQL already lives, read the recipe that
+matches it.
+
 ---
 
 ## 1. What you are deploying
@@ -83,7 +103,7 @@ all is refused at boot rather than coming up unreachable.
 | A database | Owned by a role the gateway can log in as. The role needs `CREATE` on that database for the first migration, nothing cluster-wide. |
 | Network | Outbound TCP to PostgreSQL. Inbound on whichever gateway ports you publish. |
 | Clock | NTP-synced. TTLs and expiry are absolute times; a skewed clock expires documents early or late. |
-| Memory | ~120 MB resident per gateway at idle, more under load (the workload in §8.5 held 110 MB while serving 20,000 documents). |
+| Memory | 100–120 MB resident per gateway on an empty database; the workload in §8.5 held 110 MB while serving 20,000 documents. Size the host for the queries, not for the idle number. |
 | Filesystem | Write access to the release's own `tmp` directory only. No data directory. |
 
 ### 1.3 What is in the repository
