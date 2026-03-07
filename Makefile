@@ -13,7 +13,7 @@ endif
 
 .PHONY: help deps compile format check-format test test-unit test-integration test-conformance \
         test-protocol test-kv test-cas test-counters test-expiration test-differential \
-        workload migration-rehearsal deployment-rehearsal check-sslmode \
+        workload migration-rehearsal deployment-rehearsal check-sslmode images image-smoke \
         conformance-verify conformance-selftest migrate seed dev-kv run sbom release clean
 
 help:
@@ -63,6 +63,17 @@ deployment-rehearsal: ## Start two gateways against one database and prove the d
 
 check-sslmode: ## Show what each sslmode does against the local PostgreSQL
 	./scripts/check_sslmode.sh
+
+IMAGE_TAG ?= $(shell sed -n 's/^  @version "\(.*\)"/\1/p' mix.exs | head -1)
+
+images: ## Build the gateway, PostgreSQL and all-in-one images with podman
+	podman build --network=host --format docker -f deployment/docker/Dockerfile          -t couchcorner:$(IMAGE_TAG)          .
+	podman build --network=host --format docker -f deployment/docker/postgres.Dockerfile  -t couchcorner-postgres:$(IMAGE_TAG)  .
+	podman build --network=host --format docker -f deployment/docker/allinone.Dockerfile  -t couchcorner-allinone:$(IMAGE_TAG)  .
+
+image-smoke: ## Start the built images and prove they serve a client
+	./deployment/docker/smoke-test.sh allinone couchcorner-allinone:$(IMAGE_TAG)
+	./deployment/docker/smoke-test.sh gateway couchcorner:$(IMAGE_TAG) couchcorner-postgres:$(IMAGE_TAG)
 
 test-conformance: conformance-verify conformance-selftest ## Run every conformance suite against KV_TARGET
 	$(CONFORMANCE)

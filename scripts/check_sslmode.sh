@@ -15,7 +15,7 @@
 # It cannot demonstrate a *successful* verified connection: that needs a certificate signed by a
 # CA the client was given, which is what RDS and a properly configured private CA provide.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 DB=postgres://couchcorner:couchcorner@127.0.0.1:5432/couchcorner_test
 ROOT=/etc/ssl/certs/ssl-cert-snakeoil.pem
