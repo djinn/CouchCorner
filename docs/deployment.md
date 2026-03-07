@@ -16,7 +16,7 @@ too, so you can re-run it on your own hardware instead of trusting mine.
 | Run on Amazon RDS | [§3](#3-recipe-a--amazon-rds-for-postgresql) |
 | Run on PostgreSQL 17 on RHEL 9 | [§4](#4-recipe-b--postgresql-17-on-red-hat-enterprise-linux-9) |
 | Run on PostgreSQL 17 on Ubuntu 24.04 | [§5](#5-recipe-c--postgresql-17-on-ubuntu-2404) |
-| Run everything in Docker | [§6](#6-recipe-d--docker-and-compose) |
+| Run in Docker, or from a published image | [§6](#6-recipe-d--docker-and-compose) |
 | Move an application off Couchbase Community Edition | [§7](#7-moving-an-application-off-couchbase-community-edition) |
 | Prove the deployment works | [§8](#8-proving-the-deployment-works) |
 | Operate it afterwards | [§9](#9-operating-it) |
@@ -110,11 +110,15 @@ all is refused at boot rather than coming up unreachable.
 
 | Path | Use |
 | --- | --- |
-| `deployment/docker/Dockerfile` | Multi-stage build producing the OTP release image (§6) |
-| `deployment/compose/compose.yaml` | PostgreSQL 17 + gateway, optional Couchbase reference and chaos profiles (§6.3) |
+| `deployment/docker/Dockerfile` | Multi-stage build producing the gateway image (§6.1) |
+| `deployment/docker/postgres.Dockerfile` | PostgreSQL 17 with the gateway-sized storage settings (§6.1, §6.5) |
+| `deployment/docker/allinone.Dockerfile` | Gateway and PostgreSQL in one container, for evaluation (§6.6) |
+| `deployment/docker/smoke-test.sh` | Starts a packaged image and proves it serves a client (§6.10, §8.10) |
+| `deployment/compose/compose.yaml` | PostgreSQL 17 + gateway, optional Couchbase reference and chaos profiles (§6.7) |
 | `deployment/systemd/couchcorner.service` | systemd unit for a VM install (§4.5, §5.5) |
 | `deployment/systemd/couchcorner.env.example` | Annotated environment file, every setting explained |
-| `deployment/postgres/99-couchcorner.conf` | PostgreSQL tuning drop-in (§3.4, §4.3, §5.3) |
+| `deployment/postgres/99-couchcorner.conf` | PostgreSQL tuning drop-in for a host (§3.4, §4.3, §5.3) |
+| `deployment/postgres/00-couchcorner-container.conf` | The same, sized for a container (§6.1) |
 | `scripts/import_docs.py` | `cbexport` JSON Lines → CouchCorner importer (§7.4) |
 | `scripts/deployment_rehearsal.sh` | Two gateways, one database, end-to-end (§8.6) |
 | `scripts/check_sslmode.sh` | Proves what each `sslmode` actually does (§8.4) |
@@ -651,24 +655,85 @@ uses.
 
 ## 6. Recipe D — Docker and Compose
 
-### 6.1 What the image is
+### 6.1 The three images
 
-`deployment/docker/Dockerfile` is a two-stage build: `elixir:1.18.3-otp-27-slim` compiles and
-builds the release, `debian:bookworm-slim` runs it. The runtime image has no Mix, no Erlang
-toolchain, no source, no compiler, and no database client. It runs as an unprivileged user
-(`couchcorner`), defaults to `CC_AUTO_MIGRATE=true`, and has a `HEALTHCHECK` that uses the
-unauthenticated health endpoint (falling back to TLS when no plaintext listener exists).
+| Image | Dockerfile | What is inside | Use it for |
+| --- | --- | --- | --- |
+| `couchcorner` | `deployment/docker/Dockerfile` | The gateway. The OTP release on `debian:bookworm-slim`, no Mix, no compiler, no client libraries | The production shape. Your database is somewhere else: RDS, a managed PostgreSQL, another host |
+| `couchcorner-postgres` | `deployment/docker/postgres.Dockerfile` | PostgreSQL 17.2 with the storage settings a gateway wants, and `pg_isready` as its health check | Running the database yourself without hand-tuning a stock image |
+| `couchcorner-allinone` | `deployment/docker/allinone.Dockerfile` | PostgreSQL and the gateway in one container, started by a small entrypoint | Evaluation, a demo, a laptop, a test that needs a real server from one `podman run` |
 
-```bash
-docker build -f deployment/docker/Dockerfile -t couchcorner:0.13.0 .
+The gateway image is a two-stage build: `elixir:1.18.3-otp-27-slim` compiles and builds the
+release, `debian:bookworm-slim` runs it. The runtime image has no Mix, no Erlang toolchain, no
+source, no compiler, and no database client. It runs as an unprivileged user (`couchcorner`),
+defaults to `CC_AUTO_MIGRATE=true`, and its release `tmp` directory is the only path it needs to
+write, so a read-only root filesystem works with `--tmpfs /opt/couchcorner/tmp`.
+
+All three carry a `HEALTHCHECK`, and all three report it identically when you ask:
+
+```
+$ podman create --name hc ghcr.io/OWNER/couchcorner:0.13.0 && podman inspect hc --format '{{.Config.Healthcheck.Test}}'
+[CMD-SHELL curl -fs "http://127.0.0.1:${CC_MANAGEMENT_PLAINTEXT_PORT:-8091}/couchcorner/v1/health" || curl -fsk "https://127.0.0.1:${CC_MANAGEMENT_PORT:-18091}/couchcorner/v1/health" || exit 1]
 ```
 
-The image in this repository was built and run while preparing this guide (with `podman`; the
-environment had no Docker daemon, and the file is ordinary Dockerfile syntax). The release's own
-`tmp` directory is the only writable path it needs, so a read-only root filesystem works with
-`--tmpfs /opt/couchcorner/tmp`.
+That `HEALTHCHECK` survives only if the image is built with `--format docker`. `podman build`
+defaults to the OCI image format, which has nowhere to put the instruction, so it is dropped with
+a warning and `podman ps` shows `healthy` never. The CI builds pass `--format docker` for this
+reason (§8.10); if you build by hand and care about health status, do the same.
 
-### 6.2 Run one gateway
+### 6.2 Build them yourself
+
+```bash
+podman build --network=host --format docker -f deployment/docker/Dockerfile         -t couchcorner:0.13.0          .
+podman build --network=host --format docker -f deployment/docker/postgres.Dockerfile -t couchcorner-postgres:0.13.0 .
+podman build --network=host --format docker -f deployment/docker/allinone.Dockerfile -t couchcorner-allinone:0.13.0 .
+docker build -f deployment/docker/Dockerfile -t couchcorner:0.13.0 .   # same files, Docker syntax
+```
+
+Or, the same three builds with the flags already right:
+
+```bash
+make images        # builds all three, tagged with @version from mix.exs
+make image-smoke   # starts them and proves they serve a client (§6.10)
+```
+
+`--network=host` is what lets `mix deps.get` and `apt-get` reach the network inside the build; the
+commands are otherwise ordinary Dockerfile builds. The first build compiles the release, which is
+the slow part; later builds reuse layers.
+
+### 6.3 The images CI publishes
+
+`.github/workflows/container-images.yaml` builds all three with podman and pushes them to the
+GitHub Container Registry:
+
+```
+ghcr.io/OWNER/couchcorner              the gateway
+ghcr.io/OWNER/couchcorner-postgres     the database
+ghcr.io/OWNER/couchcorner-allinone     both, for evaluation
+```
+
+| Trigger | Platforms | Published |
+| --- | --- | --- |
+| Pull request touching `apps/`, `config/`, `mix.exs`, `mix.lock`, `deployment/` or the workflow | `linux/amd64` | No — built and smoke-tested only |
+| Push to `main` | `linux/amd64` | Yes: `0.13.x`, `sha-<12>`, `main`, `latest` |
+| Tag `v*` | `linux/amd64`, `linux/arm64` | Yes: `0.13.x`, `sha-<12>`, and the tag name |
+| `workflow_dispatch` | your choice | Your choice |
+
+The version comes from `@version` in `mix.exs`, so the image tag and the release agree without a
+second place to edit. Nothing is published from a pull request: the push step is gated on the
+event, and a fork's token could not push anyway.
+
+Arm64 is a release-tag and on-demand build on purpose. It is compiled under qemu, which turns a
+15-minute build into a long one, and paying that on every push would make the common path worse
+for no benefit. A manifest list cannot be run, so on multi-platform runs the workflow builds the
+host platform a second time (layer cache makes it nearly free) purely to have something to start.
+
+Every image is smoke-tested before it is pushed, and after: the `published-images` job pulls the
+`sha-<12>` tags it just wrote and runs the gateway against the published PostgreSQL. A green
+workflow therefore means "these images served a client", not "these images built". Credentials:
+`GITHUB_TOKEN` and nothing else. No Docker Hub account, no registry secret to rotate.
+
+### 6.4 Run one gateway
 
 ```bash
 docker run -d --name couchcorner \
@@ -680,13 +745,13 @@ docker run -d --name couchcorner \
   -e CC_POOL_KV=16 -e CC_POOL_QUERY=8 -e CC_POOL_ADMIN=4 -e CC_POOL_MIGRATION=2 \
   -v /etc/couchcorner/tls:/tls:ro \
   -p 11207:11207 -p 18091:18091 -p 18093:18093 \
-  couchcorner:0.13.0
+  ghcr.io/OWNER/couchcorner:0.13.0
 ```
 
 Then:
 
 ```bash
-curl -fsS http://127.0.0.1:18091/couchcorner/v1/health   # TLS listener: use https
+curl -fsS https://127.0.0.1:18091/couchcorner/v1/health   # TLS listener: use https
 docker inspect --format '{{.State.Health.Status}}' couchcorner
 ```
 
@@ -694,7 +759,65 @@ docker inspect --format '{{.State.Health.Status}}' couchcorner
 distributed Erlang port open, and `docker stop`'s `SIGTERM` shuts the BEAM down in order. Drop it
 only if you intend to use `docker exec ... bin/couchcorner rpc`.
 
-### 6.3 Compose: the fast path to a working deployment
+### 6.5 Run the database image
+
+```bash
+podman network create cc
+podman run -d --name cc-db --network cc \
+  -e POSTGRES_USER=couchcorner -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=couchcorner \
+  -v cc-db-data:/var/lib/postgresql/data \
+  ghcr.io/OWNER/couchcorner-postgres:0.13.0
+
+podman run -d --name cc-gw --network cc \
+  -e DATABASE_URL='postgres://couchcorner:secret@cc-db:5432/couchcorner' \
+  -e CC_ALLOW_PLAINTEXT=true -e CC_AUTO_SEED=true -e CC_SEED_PASSWORD=secret \
+  -e CC_ADVERTISED_HOST=127.0.0.1 \
+  -p 11210:11210 -p 8091:8091 -p 8093:8093 \
+  ghcr.io/OWNER/couchcorner:0.13.0
+```
+
+The database image bakes in `deployment/postgres/00-couchcorner-container.conf`, which is sized
+for a container rather than a host: `max_connections=200`, `shared_buffers=256MB`,
+`effective_cache_size=1536MB`, `work_mem=8MB`, `synchronous_commit=on`, `random_page_cost=1.1`.
+It is a starting point, not a tuned system — give the container more memory and raise
+`shared_buffers` with `-c shared_buffers=2GB`, which the image's `include_dir` accepts as an
+ordinary command-line override. The host-sized `deployment/postgres/99-couchcorner.conf` is also
+in the image at `/opt/couchcorner/postgres/99-couchcorner.conf.sample`, for when you move out of a
+container (§4.3, §5.3).
+
+Do not put this image behind `RDS Proxy`-style transaction pooling: the gateway uses prepared
+statements and advisory locks (§2.2, §3.6).
+
+### 6.6 Run everything in one container, for evaluation
+
+```bash
+podman volume create cc-eval-data
+podman run -d --name cc-eval \
+  -v cc-eval-data:/var/lib/postgresql/data \
+  -e POSTGRES_PASSWORD=eval-secret \
+  -e CC_SEED_PASSWORD=eval-secret \
+  -p 11210:11210 -p 8091:8091 -p 8093:8093 \
+  ghcr.io/OWNER/couchcorner-allinone:0.13.0
+
+podman logs -f cc-eval | grep 'CouchCorner started'
+curl -fsS http://127.0.0.1:8091/couchcorner/v1/health
+# {"status":"ok","version":"7.6.0"}
+```
+
+The entrypoint starts PostgreSQL, waits for `pg_isready`, derives
+`DATABASE_URL=postgres://…@127.0.0.1:5432/…` from the `POSTGRES_*` variables, starts the gateway
+as the `postgres` user, and then waits on either process. `SIGTERM` stops the gateway first and
+then PostgreSQL with a fast shutdown, and `podman stop` exits `0` rather than reporting a kill.
+
+The volume is not optional if you care about the data: without it, removing the container removes
+the database. With it, `podman stop`/`podman start` (or a new image) keeps everything.
+
+What this image is not: production. Two server processes share one container and one
+`localhost`-only PostgreSQL, with plaintext transport and a seeded password from the environment.
+Use it to try the API, run an application test suite against a real server, or demonstrate the
+thing. Move to §6.4 plus a real database before anyone depends on it.
+
+### 6.7 Compose: the fast path to a working deployment
 
 ```bash
 docker compose -f deployment/compose/compose.yaml up -d --build
@@ -720,14 +843,14 @@ Two opt-in profiles ship with it:
 docker compose -f deployment/compose/compose.yaml --profile reference up -d
 ```
 
-### 6.4 TLS in containers
+### 6.8 TLS in containers
 
 Mount the certificate and key; do not bake them in. If a TLS-terminating proxy sits in front,
 the gateway can stay on plaintext inside the container network — but then it must be
 `CC_ALLOW_PLAINTEXT=true` and the proxy is now part of your security boundary. Both are valid
 choices; make one deliberately.
 
-### 6.5 Upgrades and persistence
+### 6.9 Upgrades and persistence
 
 ```bash
 # new image
@@ -746,6 +869,32 @@ Back up with `pg_dump` on the compose database, exactly as you would for any Pos
 docker compose -f deployment/compose/compose.yaml exec postgres \
   pg_dump -U couchcorner --schema='cc_*' -Fc couchcorner > couchcorner-$(date +%F).dump
 ```
+
+### 6.10 Smoke-test an image yourself
+
+`deployment/docker/smoke-test.sh` is the same script CI runs. It takes an image, starts it, and
+asserts four things in order: the gateway's own health probe answers, a document written over the
+binary protocol reads back byte for byte, SQL++ sees that document, and the management API
+answers an authenticated request.
+
+```bash
+deployment/docker/smoke-test.sh allinone localhost/couchcorner-allinone:0.13.0
+deployment/docker/smoke-test.sh gateway  localhost/couchcorner:0.13.0 localhost/couchcorner-postgres:0.13.0
+```
+
+```
+[smoke] running localhost/couchcorner-allinone:0.13.0
+[smoke] health ok
+[smoke] KV set/get ok
+[smoke] SQL++ ok
+[smoke] management ok
+[smoke] PASS: allinone image localhost/couchcorner-allinone:0.13.0
+```
+
+It works with `podman` or `docker` (whichever is on `PATH`; override with `CC_CONTAINER_ENGINE`),
+uses host ports 21210/28093/28091 (override with `CC_SMOKE_KV_PORT`, `CC_SMOKE_QUERY_PORT`,
+`CC_SMOKE_MGMT_PORT`), and removes its containers and network on exit. What it does not assert:
+performance, TLS, or anything the conformance suite covers (§8.9).
 
 ---
 
@@ -972,7 +1121,7 @@ expose unauthenticated to a container probe or a load balancer.
 }
 ```
 
-Needs `RELEASE_DISTRIBUTION` to be a node name (§6.2), so on a container without distribution
+Needs `RELEASE_DISTRIBUTION` to be a node name (§6.4), so on a container without distribution
 use the HTTP probe instead.
 
 ### 8.3 Management bootstrap and an authenticated request
@@ -1076,7 +1225,7 @@ Run it against your own build before you trust this document:
 make deployment-rehearsal
 ```
 
-### 8.7 The image
+### 8.7 The gateway image, built by hand
 
 Built and started against the PostgreSQL from §5, with no Docker daemon involved:
 
@@ -1103,9 +1252,9 @@ query: (200, [1])
 pools: 200
 ```
 
-The `HEALTHCHECK` is honoured by Docker; `podman build` warns that it is dropping it because the
-default OCI image format does not carry that instruction. If you build with podman and rely on
-the health status, add `--format docker`.
+The `HEALTHCHECK` is honoured by Docker. `podman build` drops it unless you pass `--format docker`,
+because the default OCI image format has nowhere to put that instruction; the packaged builds in
+§8.10 pass it and are checked for it.
 
 ### 8.8 A pristine PostgreSQL, built the way the recipes describe
 
@@ -1152,6 +1301,100 @@ CONFORMANCE_PYTHON=/path/to/venv/bin/python make test-conformance KV_TARGET=127.
 The suite is independent of the server implementation by construction (`conformance/tools/check_isolation.py`
 enforces that), so a passing run is evidence about the wire, not about the code agreeing with
 itself.
+
+### 8.10 The packaged images, and the workflow that builds them
+
+Three images were built with `podman` 5.4.2 and exercised here: the gateway, the PostgreSQL image
+and the all-in-one.
+
+```
+$ podman build --network=host --format docker -f deployment/docker/postgres.Dockerfile -t ghcr.io/OWNER/couchcorner-postgres:0.13.0 .
+$ podman create --name cc-pg-test ghcr.io/OWNER/couchcorner-postgres:0.13.0
+$ podman start cc-pg-test
+$ podman exec cc-pg-test psql -U postgres -c 'select name, setting from pg_settings where name in
+    ($$shared_buffers$$,$$max_connections$$,$$synchronous_commit$$,$$random_page_cost$$) order by 1'
+     name             | setting
+ ---------------------+---------
+  max_connections    | 200
+  random_page_cost   | 1.1
+  shared_buffers     | 262144        # 256MB, the container-sized file, not the 2GB host file
+  synchronous_commit | on
+```
+
+Both smoke tests, against images built from these Dockerfiles:
+
+```
+$ deployment/docker/smoke-test.sh allinone ghcr.io/OWNER/couchcorner-allinone:0.13.0
+[smoke] running ghcr.io/OWNER/couchcorner-allinone:0.13.0
+[smoke] health ok
+[smoke] KV set/get ok
+[smoke] SQL++ ok
+[smoke] management ok
+[smoke] PASS: allinone image ghcr.io/OWNER/couchcorner-allinone:0.13.0
+
+$ deployment/docker/smoke-test.sh gateway ghcr.io/OWNER/couchcorner:0.13.0 ghcr.io/OWNER/couchcorner-postgres:0.13.0
+[smoke] running ghcr.io/OWNER/couchcorner-postgres:0.13.0 and ghcr.io/OWNER/couchcorner:0.13.0
+[smoke] health ok
+[smoke] KV set/get ok
+[smoke] SQL++ ok
+[smoke] management ok
+[smoke] PASS: gateway image ghcr.io/OWNER/couchcorner:0.13.0
+```
+
+The all-in-one container keeps its data across a stop and a start, and stops cleanly rather than
+looking killed:
+
+```
+$ podman run -d --name cc-eval -v cc-eval-data:/var/lib/postgresql/data \
+    -e POSTGRES_PASSWORD=eval-secret -e CC_SEED_PASSWORD=eval-secret \
+    -p 21210:11210 -p 28091:8091 -p 28093:8093 ghcr.io/OWNER/couchcorner-allinone:0.13.0
+$ curl -fsS http://127.0.0.1:28091/couchcorner/v1/health
+{"status":"ok","version":"7.6.0"}
+set: 0
+get: b'{"site":"indiranagar","bikes":7}'
+
+$ podman stop cc-eval; podman inspect cc-eval --format 'exitcode={{.State.ExitCode}}'
+exitcode=0
+
+$ podman start cc-eval
+after restart get: b'{"site":"indiranagar","bikes":7}'
+query: (200, {..., 'results': [7], 'status': 'success'})
+```
+
+All three images carry the `HEALTHCHECK` they declare, which is the difference `--format docker`
+makes:
+
+```
+$ podman create --name hc ghcr.io/OWNER/couchcorner-postgres:0.13.0 && podman inspect hc --format '{{.Config.Healthcheck.Test}}'
+[CMD-SHELL pg_isready -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" || exit 1]
+```
+
+The workflow itself is not taken on trust. Its `run:` blocks were executed locally with
+`${{ … }}` interpolated the way Actions interpolates them, `pull_request` as the event so nothing
+was pushed:
+
+```
+== plan ==            plan outputs: {'version': '0.13.0', 'image_base': 'owner/couchcorner',
+                                     'tags': '0.13.0 sha-<12> main latest',
+                                     'publish': 'false', 'platforms': 'linux/amd64'}
+== image: gateway (deployment/docker/Dockerfile) ==   Build, Smoke test the gateway image, Summary
+== image: database (deployment/docker/postgres.Dockerfile) ==  Build, Summary
+== image: allinone (deployment/docker/allinone.Dockerfile) ==   Build, Smoke test the all-in-one image, Summary
+== published-images ==  skipped: plan says publish='false'
+workflow executed locally: OK
+```
+
+That run is what found the bug the file shipped with: the smoke steps read `CC_MULTI`, which only
+existed because the build step had written it to `GITHUB_ENV`. Under `set -u` that is one lost
+hop away from an unexplained failure, so each step now derives the answer from `PLATFORMS` itself.
+`actionlint` (with `shellcheck` on every `run:` block) reports nothing.
+
+What is **not** proven here, and should be read as an unknown until the first tagged release: the
+`podman push`/`podman manifest push` legs, because this workstation has no registry credentials,
+and the `linux/arm64` leg, which needs qemu emulation for the BEAM build. The manifest
+mechanics that leg depends on were checked separately (`podman manifest create --amend` plus
+`podman build --format docker --manifest` produces a list whose entries are docker-format
+manifests, so the `HEALTHCHECK` survives into the published image).
 
 ---
 
