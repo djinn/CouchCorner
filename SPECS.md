@@ -1883,7 +1883,7 @@ priority: P0
 
 provenance:
   type: independently_authored
-  license: Apache-2.0
+  license: MIT
 
 requirements:
   compatibility_level: C2
@@ -2992,10 +2992,10 @@ Proposed model:
 
 | Component                        | Licence                                        |
 | -------------------------------- | ---------------------------------------------- |
-| Core server                      | Apache 2.0                                     |
-| Conformance corpus               | Apache 2.0 for independently authored material |
+| Core server                      | MIT                                            |
+| Conformance corpus               | MIT for independently authored material        |
 | Imported tests                   | Original applicable licences                   |
-| Assessor                         | Apache 2.0                                     |
+| Assessor                         | MIT                                            |
 | Advanced enterprise capabilities | Commercial                                     |
 | Support and certification        | Commercial                                     |
 
