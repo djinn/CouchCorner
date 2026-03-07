@@ -5,7 +5,7 @@ priority: P0
 
 provenance:
   type: independently_authored
-  license: Apache-2.0
+  license: MIT
 
 requirements:
   compatibility_level: C1

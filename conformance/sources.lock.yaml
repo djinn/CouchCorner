@@ -24,3 +24,6 @@ policy:
   imported_files: none
   adaptation: independently authored cases
   reference_observation: recorded in case comments where behaviour is not documented
+  # The cases are this project's own work and carry the project licence; the entries above record
+  # what was consulted, not what was copied.
+  case_licence: MIT

@@ -49,7 +49,7 @@ id: CC-KV-CAS-0001
 component: cc_kv
 feature: compare_and_swap
 priority: P0
-provenance: {type: independently_authored, license: Apache-2.0}
+provenance: {type: independently_authored, license: MIT}
 requirements: {compatibility_level: C2, reference_version: "7.6"}
 setup: {bucket: default, scope: _default, collection: _default}
 
