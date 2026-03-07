@@ -184,6 +184,11 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   a partition-wide delete would remove unrelated documents.
 
 ### Changed
+- Licence statements now say MIT, which is what `LICENSE` has always said. The README, the OCI
+  `org.opencontainers.image.licenses` label on all three images, the specification's licensing
+  table and the conformance corpus's own provenance fields said Apache 2.0 and were wrong. The
+  licences of consulted upstream material (`conformance/sources.lock.yaml`, SPECS section 25) are
+  unchanged: they record other people's terms, not ours.
 - Durability level `persistToMajority` is refused with `DURABILITY_IMPOSSIBLE` unless the
   deployment profile declares a synchronous standby. It is not degraded silently to `majority`,
   which would advertise a guarantee the deployment cannot keep.

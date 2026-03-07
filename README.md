@@ -166,4 +166,4 @@ started, is recorded in `docs/roadmap.md`. Design decisions with their evidence 
 
 ## Licence
 
-Apache 2.0. See `LICENSE`.
+MIT. See `LICENSE`.
