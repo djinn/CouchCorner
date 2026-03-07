@@ -113,6 +113,23 @@ Dates are the date the change landed on `main`, not the date of the first draft.
 - `deployment/`: a Dockerfile that builds and runs the OTP release as an unprivileged user, a
   compose file with PostgreSQL 17 and optional reference/chaos profiles, a systemd unit, an
   annotated environment file and a PostgreSQL tuning drop-in.
+- `deployment/docker/postgres.Dockerfile`: PostgreSQL 17.2 with an `include_dir`, the
+  container-sized settings (`max_connections=200`, `shared_buffers=256MB`, `synchronous_commit=on`)
+  and `pg_isready` as its health check, so a database for a gateway does not have to be tuned by
+  hand. The host-sized tuning file ships inside it as a sample for moving out of the container.
+- `deployment/docker/allinone.Dockerfile` and `deployment/docker/allinone-entrypoint.sh`:
+  PostgreSQL and the gateway in one container, for evaluation — the entrypoint starts PostgreSQL,
+  waits for `pg_isready`, derives `DATABASE_URL`, starts the gateway, and stops both in order on
+  `SIGTERM`, exiting `0` instead of making a normal `podman stop` look like a crash.
+- `deployment/docker/smoke-test.sh`: starts a packaged image and asserts that it serves a client —
+  the health probe, a KV write and read over the binary protocol, a SQL++ projection of the same
+  document, and an authenticated management read. Works with `podman` or `docker`.
+- `.github/workflows/container-images.yaml`: builds the gateway, PostgreSQL and all-in-one images
+  with podman, smoke-tests each one before pushing, and publishes multi-arch images to
+  `ghcr.io/<owner>/<repository>[-postgres|-allinone]` on `main` and on `v*` tags. The published
+  tags are pulled back in a final job and used, so a green run means the images served a client.
+  Builds pass `--format docker` because the OCI format silently drops `HEALTHCHECK`.
+- `docs/decisions/0020-packaged-images.md`.
 - `docs/deployment.md`: the deployment guide — Amazon RDS for PostgreSQL, PostgreSQL 17 on
   RHEL 9, PostgreSQL 17 on Ubuntu 24.04, and Docker/Compose, plus a cutover runbook from
   Couchbase Community Edition and an explicit list of what is not implemented.
@@ -155,6 +172,13 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   exists"; the loser of the race logs the truth and continues.
 - Listeners bind after seeding. Before this, a first boot answered `401` for the first hundred
   milliseconds after reporting healthy — indistinguishable, from outside, from a broken deploy.
+- The image workflow's smoke-test steps read `CC_MULTI`, a value the previous step had written to
+  `GITHUB_ENV`; under `set -u` that is one lost hop away from an unexplained failure. Each step now
+  derives the answer from `PLATFORMS` itself. Found by executing the workflow's `run:` blocks
+  locally instead of reading them.
+- `deployment/docker/smoke-test.sh` imported the protocol clients from a path relative to the
+  current directory, so it only worked when invoked from the repository root. It now locates the
+  repository from its own path.
 - Expiration cleanup selects a bounded batch with `FOR UPDATE SKIP LOCKED` and deletes each row by
   `(collection_id, document_key)`, never by `ctid`: `ctid` is unique only within a partition and
   a partition-wide delete would remove unrelated documents.

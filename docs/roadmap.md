@@ -241,6 +241,16 @@ path: a pool that could not connect raised while formatting its own error (a str
 `Map.new/2`), and a Unix-socket URL was silently reinterpreted as TCP. Both are fixed with tests,
 and both were found by trying to deploy rather than by reading the code.
 
+**L13b extension - packaging.** Shipping the release meant shipping what the guide promises: a
+gateway image, a PostgreSQL image with the container-sized settings, and an all-in-one for
+evaluation, built and published by the repository rather than by whoever remembers. The lesson
+here was about verification, not features: the first draft of the publishing workflow looked
+right and was wrong twice over — tags joined into one argument, and a smoke-test step reading a
+variable that only existed because an earlier step had exported it. It was found by executing the
+workflow's own `run:` blocks locally with the event set to `pull_request`, which is a cheap habit
+worth keeping. What is still unproven is the push itself and the arm64 build; both are recorded as
+unexercised in `docs/deployment.md` §8.10 rather than described as working.
+
 ## Next
 
 1. The assessor (L12.5): discovery inputs, static analysis and the §21.5 report schema.
@@ -257,6 +267,9 @@ and both were found by trying to deploy rather than by reading the code.
    advertises (L13). Until then, `docs/operations.md` lists what to alert on instead.
 9. An operator CLI (`doctor`): migrations, seeding and CAS epoch advance without `eval`
    one-liners; the procedures in `docs/runbooks` are the specification for it.
+10. The unpublished legs of the image pipeline: the first `v*` tag is what exercises
+    `podman manifest push` and the arm64 build under qemu. Until then `docs/deployment.md` §8.10
+    says they have not run.
 
 ## Postscript: two bugs worth remembering
 

@@ -148,12 +148,14 @@ replaces a cluster with a database, and needs to know what the thing they instal
 | TLS-only, plaintext-only or both transports, chosen by configuration | Implemented | verified by starting a release TLS-only and a release plaintext-only; `scripts/check_sslmode.sh` covers the client side |
 | `sslmode` mapping that never silently downgrades | Implemented | `apps/cc_storage/test/couchcorner/storage/url_test.exs`, `scripts/check_sslmode.sh` |
 | Two gateways against one database, no shared Erlang node | Implemented | `scripts/deployment_rehearsal.sh` |
+| Packaged images: gateway, PostgreSQL 17 with gateway-sized settings, all-in-one for evaluation | Built, run, stopped and smoke-tested with podman; `podman push` and arm64 legs not exercised | `deployment/docker/`, `docs/deployment.md` §8.10 |
+| Container images published to GHCR from `main` and `v*` tags, smoke-tested before and after push | Workflow written and its `run:` blocks executed locally; registry push unexercised | `.github/workflows/container-images.yaml` |
 | Prometheus metrics | Not implemented | roadmap L13 (`cc_telemetry`) |
 | Operator CLI (`doctor`, `couchcorner` subcommands) | Not implemented | roadmap L13; procedures use `bin/couchcorner eval` |
 
 The deployment recipes themselves (RDS, RHEL 9, Ubuntu 24.04, Docker/Compose) are in
 `docs/deployment.md`. They are documentation, not executable cases: what is executable is the
-rehearsal and the sslmode check, which is what the recipes call.
+rehearsal, the sslmode check and the image smoke test, which is what the recipes call.
 
 ## Durability
 

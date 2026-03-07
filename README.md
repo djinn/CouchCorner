@@ -58,6 +58,7 @@ planned. It is updated with every release and mirrored in `docs/compatibility.md
 | Management API: `/pools`, bucket config, scopes, collections, node services; no statistics, rebalance or RBAC administration | Implemented | `apps/cc_management/test`, `docs/decisions/0018` |
 | Release application: OTP release, migrations and seeding before listeners, unauthenticated health probe, TLS-or-plaintext transport selection | Implemented | `apps/couchcorner/test`, `scripts/deployment_rehearsal.sh`, `docs/decisions/0019` |
 | Deployment recipes: RDS, PostgreSQL 17 on RHEL 9, PostgreSQL 17 on Ubuntu 24.04, Docker/Compose | Documented and rehearsed | `docs/deployment.md`, `deployment/` |
+| Packaged images: gateway, PostgreSQL, all-in-one; built and published with podman | Built, run, stopped and smoke-tested here; push and arm64 legs unexercised | `deployment/docker/`, `.github/workflows/container-images.yaml`, `docs/deployment.md` §8.10 |
 | Prometheus metrics on 9090 | Advertised, not implemented | roadmap L13 |
 | Offline migration: export, resumable import, file and imported-data verification | Implemented | `apps/cc_migration/test`, `docs/decisions/0017` |
 | Assessor (static + workload qualification) | Not implemented | roadmap L12.5 |
@@ -106,6 +107,21 @@ claim. `docs/compatibility.md` says exactly which parts of the interface are mea
 
 Docker Compose, including a pinned reference Couchbase server for differential runs, lives in
 `deployment/compose/`; the deployment guide walks through it in §6.
+
+Three container images are defined in `deployment/docker/`: the gateway (`Dockerfile`), PostgreSQL
+17 with the storage settings a gateway wants (`postgres.Dockerfile`), and both in one container for
+evaluation (`allinone.Dockerfile`). `.github/workflows/container-images.yaml` builds all three
+with podman, smoke-tests each one against a real client, and publishes them to
+`ghcr.io/<owner>/<repository>[-postgres|-allinone]`; §6.1–§6.3 and §8.10 of the deployment guide
+say what each image is and what has been proven about it.
+
+```bash
+# build none of it: run the evaluation image
+podman run -d --name cc-eval -v cc-eval-data:/var/lib/postgresql/data \
+  -e POSTGRES_PASSWORD=eval -e CC_SEED_PASSWORD=eval \
+  -p 11210:11210 -p 8091:8091 -p 8093:8093 ghcr.io/OWNER/couchcorner-allinone:0.13.0
+curl -fsS http://127.0.0.1:8091/couchcorner/v1/health
+```
 
 ## Repository layout
 
