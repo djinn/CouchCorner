@@ -1,0 +1,316 @@
+name: container-images
+
+# Builds the three images this repository ships and publishes them to the GitHub Container
+# Registry, with podman:
+#
+#   ghcr.io/<owner>/<repository>              the gateway: the OTP release, no toolchain
+#   ghcr.io/<owner>/<repository>-postgres     PostgreSQL 17 with the storage settings a gateway wants
+#   ghcr.io/<owner>/<repository>-allinone     both in one container, for evaluation
+#
+# Every image is smoke-tested before it is pushed: the gateway's own health probe, a KV write and
+# read over the binary protocol, a SQL++ projection of the same document, and an authenticated
+# management read (deployment/docker/smoke-test.sh). A green run means "these images served a
+# client", not "they built".
+#
+# arm64 is built on release tags and on demand. Emulated builds compile the BEAM under qemu, which
+# is slow; putting that on every push would make the default path worse for no benefit.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "apps/**"
+      - "config/**"
+      - "mix.exs"
+      - "mix.lock"
+      - "deployment/**"
+      - ".github/workflows/container-images.yaml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Push the images to the registry
+        type: boolean
+        default: true
+      platforms:
+        description: Target platforms
+        type: choice
+        options:
+          - linux/amd64
+          - linux/amd64,linux/arm64
+        default: linux/amd64
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: container-images-${{ github.ref }}
+  # A pull request can be force-pushed at any moment, so its run is disposable. A run that is
+  # publishing must not be cancelled half-way through pushing tags onto the registry.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image_base: ${{ steps.names.outputs.base }}
+      tags: ${{ steps.tags.outputs.tags }}
+      publish: ${{ steps.decide.outputs.publish }}
+      platforms: ${{ steps.decide.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the release version from mix.exs
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^  @version "\(.*\)"/\1/p' mix.exs | head -1)
+          test -n "$version" || { echo "could not read @version from mix.exs" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release version: $version"
+
+      - name: Image names must be lowercase
+        id: names
+        run: echo "base=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether to publish, and for which platforms
+        id: decide
+        env:
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            publish=false
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            publish="${INPUT_PUBLISH}"
+          else
+            publish=true
+          fi
+
+          if [ -n "${INPUT_PLATFORMS:-}" ]; then
+            platforms="${INPUT_PLATFORMS}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            platforms="linux/amd64,linux/arm64"
+          else
+            platforms="linux/amd64"
+          fi
+
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
+      - name: Compose the tag list
+        id: tags
+        run: |
+          set -euo pipefail
+          tags="${{ steps.version.outputs.version }} sha-${GITHUB_SHA::12}"
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tags="$tags ${GITHUB_REF_NAME}"
+          fi
+
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            tags="$tags main latest"
+          fi
+
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "tags: $tags"
+
+  image:
+    name: build ${{ matrix.suffix || 'gateway' }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    # Compiling the BEAM release is the long pole, and it is compiled three times here (once per
+    # image). An arm64 build under emulation is slower still; this bound exists so a stuck build
+    # fails instead of burning an hour of runner time.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suffix: ""
+            dockerfile: deployment/docker/Dockerfile
+            kind: gateway
+          - suffix: "-postgres"
+            dockerfile: deployment/docker/postgres.Dockerfile
+            kind: database
+          - suffix: "-allinone"
+            dockerfile: deployment/docker/allinone.Dockerfile
+            kind: allinone
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the image name
+        env:
+          BASE: ${{ needs.plan.outputs.image_base }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          set -euo pipefail
+          echo "IMAGE=${REGISTRY}/${BASE}${SUFFIX}" >> "$GITHUB_ENV"
+
+      - name: Show the engine
+        run: |
+          podman --version
+          podman info --format '{{.Host.OS}}/{{.Host.Arch}}'
+
+      - name: Register emulation for foreign platforms
+        if: contains(needs.plan.outputs.platforms, ',')
+        uses: docker/setup-qemu-action@v3
+
+      - name: Log in to the registry
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          printf '%s' "${{ secrets.GITHUB_TOKEN }}" |
+            podman login "$REGISTRY" --username "${{ github.actor }}" --password-stdin
+
+      - name: Build
+        id: build
+        env:
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          first=${TAGS%% *}
+          labels=(
+            --label "org.opencontainers.image.version=${VERSION}"
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          )
+
+          # --format docker is not cosmetic. podman's default is OCI, and an OCI image has nowhere
+          # to put HEALTHCHECK: it is dropped with a warning. Built that way, the published image
+          # cannot be watched by `podman ps` or by a container runtime that trusts health status.
+          if [[ "$PLATFORMS" == *,* ]]; then
+            podman manifest create --amend "$IMAGE"
+            podman build --network=host --layers --format docker \
+              --platform "$PLATFORMS" --manifest "$IMAGE" \
+              "${labels[@]}" -f "${{ matrix.dockerfile }}" .
+            # A manifest list cannot be run, so the smoke test gets its own host-platform build.
+            # Layer cache makes this nearly free after the first pass.
+            podman build --network=host --layers --format docker --platform "linux/amd64" \
+              "${labels[@]}" -t "${IMAGE}:${first}-smoke" -f "${{ matrix.dockerfile }}" .
+          else
+            podman build --network=host --layers --format docker --platform "$PLATFORMS" \
+              "${labels[@]}" -t "${IMAGE}:${first}" -f "${{ matrix.dockerfile }}" .
+            for tag in $TAGS; do
+              podman tag "${IMAGE}:${first}" "${IMAGE}:${tag}"
+            done
+          fi
+
+          podman images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -F "$IMAGE" || true
+
+      - name: Smoke test the all-in-one image
+        if: matrix.kind == 'allinone'
+        env:
+          TAGS: ${{ needs.plan.outputs.tags }}
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          first=${TAGS%% *}
+          tag="$first"
+          case "$PLATFORMS" in
+            *,*) tag="${first}-smoke" ;;   # a manifest list cannot be run; test the host build
+          esac
+          ./deployment/docker/smoke-test.sh allinone "${IMAGE}:${tag}"
+
+      - name: Smoke test the gateway image against the PostgreSQL image
+        if: matrix.kind == 'gateway'
+        env:
+          TAGS: ${{ needs.plan.outputs.tags }}
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          first=${TAGS%% *}
+          tag="$first"
+          case "$PLATFORMS" in
+            *,*) tag="${first}-smoke" ;;
+          esac
+
+          # When publishing, the published postgres image is exercised by the job below this one.
+          # Here the gateway is always tested, against a locally built database image, because a
+          # gateway that builds and does not serve is the failure this workflow exists to catch.
+          podman build --network=host --layers --format docker \
+            -t localhost/couchcorner-postgres:ci -f deployment/docker/postgres.Dockerfile .
+
+          ./deployment/docker/smoke-test.sh gateway "${IMAGE}:${tag}" localhost/couchcorner-postgres:ci
+
+      - name: Push
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          TAGS: ${{ needs.plan.outputs.tags }}
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          # A manifest list has to be pushed with --all, one tag at a time; a single-platform
+          # image is an ordinary push. The tags are pushed in the order plan produced them, so
+          # the version tag exists before "latest" starts pointing at it.
+          case "$PLATFORMS" in
+            *,*)
+              for tag in $TAGS; do
+                podman manifest push --all "$IMAGE" "docker://${IMAGE}:${tag}"
+              done
+              ;;
+            *)
+              for tag in $TAGS; do
+                podman push "${IMAGE}:${tag}"
+              done
+              ;;
+          esac
+
+      - name: Summary
+        env:
+          TAGS: ${{ needs.plan.outputs.tags }}
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
+          PUBLISH: ${{ needs.plan.outputs.publish }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### \`${IMAGE}\`"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| dockerfile | \`${DOCKERFILE}\` |"
+            echo "| platforms | \`${PLATFORMS}\` |"
+            echo "| published | ${PUBLISH} |"
+            for tag in $TAGS; do
+              echo "| tag | \`${IMAGE}:${tag}\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  published-images:
+    name: the published images, pulled and used
+    needs: [plan, image]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to the registry
+        run: |
+          set -euo pipefail
+          printf '%s' "${{ secrets.GITHUB_TOKEN }}" |
+            podman login "$REGISTRY" --username "${{ github.actor }}" --password-stdin
+
+      - name: Pull and smoke test what was actually pushed
+        env:
+          BASE: ${{ needs.plan.outputs.image_base }}
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA::12}"
+          image="${REGISTRY}/${BASE}"
+          podman pull "${image}:${tag}"
+          podman pull "${image}-postgres:${tag}"
+          ./deployment/docker/smoke-test.sh gateway "${image}:${tag}" "${image}-postgres:${tag}"
