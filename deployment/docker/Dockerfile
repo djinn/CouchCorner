@@ -45,6 +45,11 @@ COPY --from=build --chown=couchcorner:couchcorner /src/_build/prod/rel/couchcorn
 
 USER couchcorner
 
+LABEL org.opencontainers.image.title="couchcorner" \
+      org.opencontainers.image.description="The CouchCorner gateway: Couchbase-compatible KV, SQL++ and management on PostgreSQL" \
+      org.opencontainers.image.source="https://github.com/djinn/CouchCorner" \
+      org.opencontainers.image.licenses="MIT"
+
 EXPOSE 11207 11210 18091 8091 18093 8093
 
 # The probe is the unauthenticated health endpoint. It falls back to TLS because a production

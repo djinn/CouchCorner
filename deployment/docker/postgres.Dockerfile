@@ -31,7 +31,7 @@ COPY deployment/postgres/99-couchcorner.conf /opt/couchcorner/postgres/99-couchc
 LABEL org.opencontainers.image.title="couchcorner-postgres" \
       org.opencontainers.image.description="PostgreSQL 17 with the storage settings a CouchCorner gateway expects" \
       org.opencontainers.image.source="https://github.com/djinn/CouchCorner" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=10 \
   CMD pg_isready -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" || exit 1

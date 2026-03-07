@@ -64,7 +64,7 @@ RUN chmod 0755 /usr/local/bin/couchcorner-allinone \
 LABEL org.opencontainers.image.title="couchcorner-allinone" \
       org.opencontainers.image.description="PostgreSQL 17 and a CouchCorner gateway in one container, for evaluation" \
       org.opencontainers.image.source="https://github.com/djinn/CouchCorner" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 
 EXPOSE 11210 8091 8093
 
