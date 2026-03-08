@@ -71,6 +71,32 @@ jobs:
       publish: ${{ steps.decide.outputs.publish }}
       platforms: ${{ steps.decide.outputs.platforms }}
     steps:
+      - name: Create the workspace with the server's object format
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A client and a server must agree on the object format, and `git init` picks SHA-1
+          # unless it is told otherwise: against a SHA-256 server every fetch then fails with
+          # "mismatched algorithms: client sha1; server sha256", which no later step can explain.
+          # The first object id in a ref listing is 40 characters on a SHA-1 server and 64 on a
+          # SHA-256 one, which is enough to tell them apart. The header is the one actions/checkout
+          # authenticates with, and the timeouts are so a route that cannot answer costs thirty
+          # seconds rather than the whole job.
+          export GIT_TERMINAL_PROMPT=0
+          auth=$(printf 'x-access-token:%s' "${TOKEN}" | base64 -w0)
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          hash=$(timeout 30 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+                     -c credential.helper= ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          [ -n "$hash" ] || hash=$(timeout 30 git -c credential.helper= \
+                     ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          case "${#hash}" in
+            40) git config --global init.defaultObjectFormat sha1 ;;
+            64) git config --global init.defaultObjectFormat sha256 ;;
+            *) echo "::warning::could not read a ref from ${url}; leaving git's default object format"; exit 0 ;;
+          esac
+          echo "the server's object ids are ${#hash} characters; the workspace will be created to match"
+
       - name: Check out the branch or tag that triggered the run
         uses: actions/checkout@v4
         with:
@@ -195,6 +221,32 @@ jobs:
             dockerfile: deployment/docker/allinone.Dockerfile
             kind: allinone
     steps:
+      - name: Create the workspace with the server's object format
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A client and a server must agree on the object format, and `git init` picks SHA-1
+          # unless it is told otherwise: against a SHA-256 server every fetch then fails with
+          # "mismatched algorithms: client sha1; server sha256", which no later step can explain.
+          # The first object id in a ref listing is 40 characters on a SHA-1 server and 64 on a
+          # SHA-256 one, which is enough to tell them apart. The header is the one actions/checkout
+          # authenticates with, and the timeouts are so a route that cannot answer costs thirty
+          # seconds rather than the whole job.
+          export GIT_TERMINAL_PROMPT=0
+          auth=$(printf 'x-access-token:%s' "${TOKEN}" | base64 -w0)
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          hash=$(timeout 30 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+                     -c credential.helper= ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          [ -n "$hash" ] || hash=$(timeout 30 git -c credential.helper= \
+                     ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          case "${#hash}" in
+            40) git config --global init.defaultObjectFormat sha1 ;;
+            64) git config --global init.defaultObjectFormat sha256 ;;
+            *) echo "::warning::could not read a ref from ${url}; leaving git's default object format"; exit 0 ;;
+          esac
+          echo "the server's object ids are ${#hash} characters; the workspace will be created to match"
+
       - name: Check out the branch or tag that triggered the run
         uses: actions/checkout@v4
         with:
@@ -363,6 +415,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Create the workspace with the server's object format
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A client and a server must agree on the object format, and `git init` picks SHA-1
+          # unless it is told otherwise: against a SHA-256 server every fetch then fails with
+          # "mismatched algorithms: client sha1; server sha256", which no later step can explain.
+          # The first object id in a ref listing is 40 characters on a SHA-1 server and 64 on a
+          # SHA-256 one, which is enough to tell them apart. The header is the one actions/checkout
+          # authenticates with, and the timeouts are so a route that cannot answer costs thirty
+          # seconds rather than the whole job.
+          export GIT_TERMINAL_PROMPT=0
+          auth=$(printf 'x-access-token:%s' "${TOKEN}" | base64 -w0)
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          hash=$(timeout 30 git -c http.extraheader="AUTHORIZATION: basic ${auth}" \
+                     -c credential.helper= ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          [ -n "$hash" ] || hash=$(timeout 30 git -c credential.helper= \
+                     ls-remote "$url" 2>/dev/null | head -1 | cut -f1 || true)
+          case "${#hash}" in
+            40) git config --global init.defaultObjectFormat sha1 ;;
+            64) git config --global init.defaultObjectFormat sha256 ;;
+            *) echo "::warning::could not read a ref from ${url}; leaving git's default object format"; exit 0 ;;
+          esac
+          echo "the server's object ids are ${#hash} characters; the workspace will be created to match"
+
       - name: Check out the branch or tag that triggered the run
         uses: actions/checkout@v4
         with:
