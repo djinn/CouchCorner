@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Storage.Documents do
   @moduledoc """
   Document storage operations.

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.SQLPP.Compiler.Expressions do
   @moduledoc """
   Translation of SQL++ expressions into JSONB-valued PostgreSQL SQL.

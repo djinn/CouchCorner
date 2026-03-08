@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # A deployment rehearsal: two gateways, one PostgreSQL, no shared Erlang node.
 #
 # This is what a rolling deployment and a load-balanced pair both look like from PostgreSQL's

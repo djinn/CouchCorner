@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 SHELL := /bin/bash
 DATABASE_URL ?= postgres://couchcorner:couchcorner@127.0.0.1:5432/couchcorner
 KV_TARGET ?= 127.0.0.1:11210

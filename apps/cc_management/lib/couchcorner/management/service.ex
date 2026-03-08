@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Management.Service do
   @moduledoc """
   The management endpoints an SDK uses to bootstrap, plus bucket, scope and collection

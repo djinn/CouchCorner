@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # Starts a local KV endpoint for development and conformance runs.
 #
 #   DATABASE_URL=postgres://... CC_ALLOW_PLAINTEXT=1 mix run scripts/kv_server.exs

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Protocol.Supervisor do
   @moduledoc """
   Starts the KV listeners this gateway is configured to expose.

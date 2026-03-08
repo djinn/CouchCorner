@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Auth.Limiter do
   @moduledoc """
   Authentication rate limiting (specification §16.3, "configurable authentication rate limits").

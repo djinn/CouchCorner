@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.KV.Key do
   @moduledoc """
   Key and value validation for the KV surface.

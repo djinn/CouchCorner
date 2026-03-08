@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """Import a JSON Lines export into a CouchCorner collection.
 
 This is the bridge from Couchbase Community Edition to CouchCorner. Couchbase's own

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Auth.User do
   @moduledoc """
   A user record as loaded from `cc_security.users`, with its resource-scoped grants attached.

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.SQLPP.HTTP.Connection do
   @moduledoc """
   Ranch protocol for the query HTTP endpoint.

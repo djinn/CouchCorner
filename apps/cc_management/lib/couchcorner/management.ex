@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Management do
   @moduledoc """
   The management HTTP API: the subset an SDK needs to bootstrap, plus bucket, scope and

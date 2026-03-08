@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.Cc.Migrate do
   @shortdoc "Apply CouchCorner storage migrations"
   @moduledoc """

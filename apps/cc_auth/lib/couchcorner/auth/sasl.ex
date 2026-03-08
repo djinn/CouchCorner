@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Auth.Sasl do
   @moduledoc """
   The SASL conversation above `cc_auth`, independent of the binary protocol.

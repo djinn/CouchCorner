@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # CouchCorner all-in-one: PostgreSQL 17 and one gateway in a single image.
 #
 #   podman build -f deployment/docker/allinone.Dockerfile -t couchcorner-allinone:0.13.0 .

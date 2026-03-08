@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Index.Catalog do
   @moduledoc """
   Index metadata in `cc_catalog.index_definitions`.

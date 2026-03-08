@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Core.HTTP do
   @moduledoc """
   The small part of HTTP/1.1 the gateway needs.

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.SQLPP.Parser do
   @moduledoc """
   Recursive-descent parser with precedence climbing for expressions.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 #
 # Entrypoint for the all-in-one evaluation image: PostgreSQL and one CouchCorner gateway in a
 # single container.

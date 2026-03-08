@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Storage.Schema do
   @moduledoc """
   Schema migrations.

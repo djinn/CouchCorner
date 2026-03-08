@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # Postgrex type module.
 #
 # JSONB is decoded to Elixir terms and encoded with Jason. Without an explicit type module

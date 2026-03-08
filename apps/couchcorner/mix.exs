@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCornerApp.MixProject do
   use Mix.Project
 

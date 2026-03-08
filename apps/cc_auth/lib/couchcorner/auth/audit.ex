@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Auth.Audit do
   @moduledoc """
   Audit trail for authentication and administrative changes (specification §16.3, §17).

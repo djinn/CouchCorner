@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Topology do
   @moduledoc """
   The logical cluster CouchCorner presents, independent of PostgreSQL's physical layout.

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Application.Seed do
   @moduledoc """
   First-administrator creation for container deployments.

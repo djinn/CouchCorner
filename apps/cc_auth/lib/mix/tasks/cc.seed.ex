@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.Cc.Seed do
   @moduledoc """
   Create the things a fresh deployment needs: the default keyspace and one administrator.

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 PYTHON ?= python3
 CC_TARGET ?= 127.0.0.1:11210
 CC_REFERENCE ?=

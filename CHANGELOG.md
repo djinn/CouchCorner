@@ -184,6 +184,13 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   a partition-wide delete would remove unrelated documents.
 
 ### Changed
+- Every file that ships or operates a deployment — application code, `mix.exs`, scripts,
+  Dockerfiles, compose and systemd files, the PostgreSQL settings and the CI workflow — now
+  carries `Copyright (c) <years> Supreet Sethi <supreet.sethi@gmail.com>` and
+  `SPDX-License-Identifier: MIT`. The years come from each file's own history (`git log
+  --follow`), not from a single blanket date. SQL migrations are deliberately excluded: they are
+  checksummed and immutable, and the migration runner rejects an edited one, which is how the
+  first attempt at this was caught.
 - Licence statements now say MIT, which is what `LICENSE` has always said. The README, the OCI
   `org.opencontainers.image.licenses` label on all three images, the specification's licensing
   table and the conformance corpus's own provenance fields said Apache 2.0 and were wrong. The

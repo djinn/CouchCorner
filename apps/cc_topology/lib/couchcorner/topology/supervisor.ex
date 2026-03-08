@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Topology.Supervisor do
   @moduledoc """
   Owns the topology caches. If this supervisor restarts, caches are lost and rebuilt from

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Consistency do
   @moduledoc """
   Mutation tokens, visibility levels and the honest classification of ambiguous outcomes.

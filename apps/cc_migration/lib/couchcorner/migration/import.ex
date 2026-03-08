@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Migration.Import do
   @moduledoc """
   Offline import of an exported collection, with per-chunk verification.

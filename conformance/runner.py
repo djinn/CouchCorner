@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """CouchCorner conformance runner.
 
 Executes the canonical YAML cases (SPECS section 29) against any server that speaks the

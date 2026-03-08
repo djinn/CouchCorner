@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """Differential comparator (SPECS section 30).
 
 The suite runs the same operation sequence against a reference server and against the target,

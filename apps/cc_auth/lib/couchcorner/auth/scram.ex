@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Auth.Scram do
   @moduledoc """
   Server side of SCRAM-SHA-256 and SCRAM-SHA-512 (RFC 5802, RFC 7677).

@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """Independent HTTP client for the SQL++ query endpoint.
 
 This module deliberately shares nothing with the server: it speaks the documented request and

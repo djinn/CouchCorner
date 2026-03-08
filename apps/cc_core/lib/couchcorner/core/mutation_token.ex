@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Core.MutationToken do
   @moduledoc """
   The logical metadata Couchbase SDKs receive from `HELLO` mutation-token negotiation and use

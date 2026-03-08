@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.KV.Durability do
   @moduledoc """
   Durability levels, resolved against the deployment's replication profile.

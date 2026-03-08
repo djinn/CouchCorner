@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """Normalisation rules for the differential comparator (SPECS section 30).
 
 The comparator compares what a client can observe, not how a server produced it. Two rules are

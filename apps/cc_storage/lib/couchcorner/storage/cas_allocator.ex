@@ -1,3 +1,6 @@
+# Copyright (c) 2024 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Storage.CASAllocator do
   @moduledoc """
   Durable CAS token allocation in reserved blocks.

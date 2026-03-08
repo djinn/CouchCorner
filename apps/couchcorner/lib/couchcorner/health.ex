@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Health do
   @moduledoc """
   In-BEAM health information, for `bin/couchcorner rpc` and for the release's own checks.

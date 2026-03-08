@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2025 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 """Fail if the conformance tree imports or reads the implementation it tests.
 
 docs/decisions/0002-conformance-separation.md requires the suite to be independently

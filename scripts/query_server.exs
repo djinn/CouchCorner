@@ -1,3 +1,6 @@
+# Copyright (c) 2025-2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # Starts the local development endpoints: KV on 11210, SQL++ on 8093 and the management API on
 # 8091 (enough for an official SDK to bootstrap).
 #

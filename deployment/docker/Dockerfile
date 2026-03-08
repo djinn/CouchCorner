@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # CouchCorner release image.
 #
 #   docker build -f deployment/docker/Dockerfile -t couchcorner:0.13.0 .

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 # Rehearses an offline migration over the data a synthetic workload produced.
 #
 #   DATABASE_URL=... mix run scripts/migration_rehearsal.exs

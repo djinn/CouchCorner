@@ -1,3 +1,6 @@
+# Copyright (c) 2024-2026 Supreet Sethi <supreet.sethi@gmail.com>
+# SPDX-License-Identifier: MIT
+
 defmodule CouchCorner.Storage.URL do
   @moduledoc """
   Parse a PostgreSQL URL into Postgrex connection options.
