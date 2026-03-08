@@ -64,12 +64,56 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.commit.outputs.commit }}
+      short: ${{ steps.commit.outputs.short }}
       image_base: ${{ steps.names.outputs.base }}
       tags: ${{ steps.tags.outputs.tags }}
       publish: ${{ steps.decide.outputs.publish }}
       platforms: ${{ steps.decide.outputs.platforms }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the branch or tag that triggered the run
+        uses: actions/checkout@v4
+        with:
+          # Not github.sha. A run can start after the branch has moved on, and a server is not
+          # obliged to serve an arbitrary commit by hash: asking for one is how a checkout ends
+          # with "couldn't find remote ref <sha>", before any step of this repository runs.
+          # `github.ref` is a ref every server can answer.
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve the commit this run will build
+        id: commit
+        run: |
+          set -euo pipefail
+          # A push can be reported before every server behind it has the new objects, so give the
+          # ref a few chances to catch up rather than silently building the tree from before it.
+          for attempt in 1 2 3 4 5; do
+            if git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then break; fi
+            echo "attempt ${attempt}: ${GITHUB_SHA} is not here yet; fetching ${GITHUB_REF} again"
+            git fetch --no-tags origin "${GITHUB_REF}" || true
+            git checkout --force FETCH_HEAD || true
+            sleep 15
+          done
+
+          if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+            echo "::error::${GITHUB_SHA} is not in the history this runner can fetch: either the commit was force-pushed away, or this server is behind the push that triggered the run."
+            exit 1
+          fi
+
+          head=$(git rev-parse HEAD)
+          echo "queued:   ${GITHUB_SHA}"
+          echo "building: ${head}"
+          if [ "${head}" != "${GITHUB_SHA}" ]; then
+            if git merge-base --is-ancestor "${GITHUB_SHA}" "${head}"; then
+              echo "::warning::the branch moved on before this run started; building ${head}, which contains ${GITHUB_SHA}"
+            else
+              echo "::error::the tree at ${head} does not contain ${GITHUB_SHA}; refusing to build a tree this run was not queued for"
+              exit 1
+            fi
+          fi
+
+          echo "commit=${head}" >> "$GITHUB_OUTPUT"
+          echo "short=${head:0:12}" >> "$GITHUB_OUTPUT"
 
       - name: Read the release version from mix.exs
         id: version
@@ -114,7 +158,9 @@ jobs:
         id: tags
         run: |
           set -euo pipefail
-          tags="${{ steps.version.outputs.version }} sha-${GITHUB_SHA::12}"
+          # The sha tag names the commit in this checkout, which is what the step above resolved,
+          # not the commit that triggered the run, which may already have been superseded.
+          tags="${{ steps.version.outputs.version }} sha-${{ steps.commit.outputs.short }}"
 
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             tags="$tags ${GITHUB_REF_NAME}"
@@ -149,7 +195,22 @@ jobs:
             dockerfile: deployment/docker/allinone.Dockerfile
             kind: allinone
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the branch or tag that triggered the run
+        uses: actions/checkout@v4
+        with:
+          # Same reason as the plan job: ask for the ref, not the event's commit id.
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Build the commit the plan job resolved
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          if [ "${head}" != "${{ needs.plan.outputs.commit }}" ]; then
+            echo "::error::the branch moved between jobs: plan resolved ${{ needs.plan.outputs.commit }}, this job has ${head}. Every image is tagged and labelled with the planned commit, so building a different tree would mislabel it. Re-run the workflow."
+            exit 1
+          fi
+          echo "building ${head}"
 
       - name: Resolve the image name
         env:
@@ -181,12 +242,13 @@ jobs:
           PLATFORMS: ${{ needs.plan.outputs.platforms }}
           TAGS: ${{ needs.plan.outputs.tags }}
           VERSION: ${{ needs.plan.outputs.version }}
+          REVISION: ${{ needs.plan.outputs.commit }}
         run: |
           set -euo pipefail
           first=${TAGS%% *}
           labels=(
             --label "org.opencontainers.image.version=${VERSION}"
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+            --label "org.opencontainers.image.revision=${REVISION}"
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
             --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           )
@@ -277,6 +339,7 @@ jobs:
           PLATFORMS: ${{ needs.plan.outputs.platforms }}
           PUBLISH: ${{ needs.plan.outputs.publish }}
           DOCKERFILE: ${{ matrix.dockerfile }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
         run: |
           set -euo pipefail
           {
@@ -285,6 +348,7 @@ jobs:
             echo "| | |"
             echo "| --- | --- |"
             echo "| dockerfile | \`${DOCKERFILE}\` |"
+            echo "| commit | \`${COMMIT}\` |"
             echo "| platforms | \`${PLATFORMS}\` |"
             echo "| published | ${PUBLISH} |"
             for tag in $TAGS; do
@@ -299,7 +363,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the branch or tag that triggered the run
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
 
       - name: Log in to the registry
         run: |
@@ -312,7 +380,7 @@ jobs:
           BASE: ${{ needs.plan.outputs.image_base }}
         run: |
           set -euo pipefail
-          tag="sha-${GITHUB_SHA::12}"
+          tag="sha-${{ needs.plan.outputs.short }}"
           image="${REGISTRY}/${BASE}"
           podman pull "${image}:${tag}"
           podman pull "${image}-postgres:${tag}"
