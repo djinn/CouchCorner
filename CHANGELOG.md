@@ -176,6 +176,14 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   `GITHUB_ENV`; under `set -u` that is one lost hop away from an unexplained failure. Each step now
   derives the answer from `PLATFORMS` itself. Found by executing the workflow's `run:` blocks
   locally instead of reading them.
+- The image workflow no longer checks out the commit id named in the event. `actions/checkout`
+  asks the server for that exact commit, and a run that starts after the branch has moved on — or
+  before every mirror behind the push has the objects — dies with `couldn't find remote ref <sha>`
+  before any step of this repository runs. Every job asks for `github.ref` instead, and a step
+  then resolves `HEAD`, waits up to a minute for the commit the run was queued for to appear, and
+  either builds a descendant of it with a warning or fails saying which of the two happened. The
+  `sha-<12>` tag and the revision label now name the commit that was actually built, and the
+  `image` job refuses to build a tree other than the one `plan` resolved.
 - `deployment/docker/smoke-test.sh` imported the protocol clients from a path relative to the
   current directory, so it only worked when invoked from the repository root. It now locates the
   repository from its own path.

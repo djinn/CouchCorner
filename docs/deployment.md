@@ -733,6 +733,38 @@ Every image is smoke-tested before it is pushed, and after: the `published-image
 workflow therefore means "these images served a client", not "these images built". Credentials:
 `GITHUB_TOKEN` and nothing else. No Docker Hub account, no registry secret to rotate.
 
+#### A run asks for the branch, not for a commit id
+
+`actions/checkout` defaults to fetching the exact commit named in the event. A server is not
+obliged to serve an arbitrary commit by hash, so a run that starts after the branch has moved on —
+or before every mirror behind the push has the objects — dies in checkout with
+
+```
+Error: fatal: couldn't find remote ref 3e8d175b8f6a118e71f11bc40cd70af429cbe33ad2a581300dbf7111a810db0d
+```
+
+before a single step of this repository runs. That is not a red build of this code; it is the
+runner asking for something the remote would not give it.
+
+So every job checks out `github.ref` — the branch or tag that triggered the run, which every
+server can answer — and the first step afterwards resolves `HEAD` and compares it with the commit
+the run was queued for:
+
+* the commit is present and is `HEAD`: build it;
+* the commit is present and is an ancestor of `HEAD`: the branch moved on between the push and the
+  run. Build `HEAD` and say so in a warning, because that is the newer code and the concurrency
+  group is already cancelling runs it supersedes;
+* the commit is not present at all: fetch the ref again, up to five times fifteen seconds apart,
+  which is enough for a mirror to catch up with a push. After that the run fails with a message
+  saying which of the two it was, instead of a red X beside a commit nobody looks at.
+
+The tags follow from that: `sha-<12>` and `org.opencontainers.image.revision` name the commit that
+was actually built, so an image never carries a tag describing a tree it did not come from. The
+`image` job refuses to build if `HEAD` differs from the commit `plan` resolved, because a branch
+that moves between jobs would otherwise produce four images with one tag and two trees.
+
+The reproduction and the recovery are in §8.10.
+
 ### 6.4 Run one gateway
 
 ```bash
@@ -1395,6 +1427,39 @@ and the `linux/arm64` leg, which needs qemu emulation for the BEAM build. The ma
 mechanics that leg depends on were checked separately (`podman manifest create --amend` plus
 `podman build --format docker --manifest` produces a list whose entries are docker-format
 manifests, so the `HEALTHCHECK` survives into the published image).
+
+The checkout was the first thing to fail in real use, before any of the steps above ran. It is
+reproduced and fixed against a remote that is deliberately one push behind:
+
+```
+remote has:     5c7a6ae5e261f2ecea525dbc4dcc526b9e99167513e334109af4afaa2148aaea
+run queued for: af3d068c7bebbcace49a430c33e5f194a3e2cfe4a487e98eee416b534a82a853
+
+== what actions/checkout did: fetch the commit by hash ==
+    fatal: git upload-pack: not our ref af3d068c7bebbcace49a430c33e5f194a3e2cfe4a487e98eee416b534a82a853
+    fatal: remote error: upload-pack: not our ref af3d068c...
+    exit: 128
+```
+
+GitHub words the same condition `couldn't find remote ref <sha>`; the cause is identical. With the
+ref-based checkout and the resolve step (§6.3), against the same lagging remote:
+
+```
+== the runner, retrying the ref while the remote catches up ==
+    attempt 1: 3e8d175b8f6a118e71f11bc40cd70af429cbe33ad2a581300dbf7111a810db0d is not here yet; fetching refs/heads/main again
+    attempt 2: 3e8d175b8f6a118e71f11bc40cd70af429cbe33ad2a581300dbf7111a810db0d is not here yet; fetching refs/heads/main again
+    attempt 3: ...
+       f24e91c..d7705c9  main       -> origin/main
+    queued:   3e8d175b8f6a118e71f11bc40cd70af429cbe33ad2a581300dbf7111a810db0d
+    building: 3e8d175b8f6a118e71f11bc40cd70af429cbe33ad2a581300dbf7111a810db0d
+    outputs: commit=3e8d175b8f6a... short=3e8d175b8f6a
+```
+
+Three cases were exercised against the real repository: the queued commit (`exit 0`, that commit),
+an ancestor of `HEAD` (a warning, then `exit 0` building `HEAD`), and a commit that does not exist
+(five attempts, then `::error::` and `exit 1`). A run that cannot see the commit it was queued for
+says so; it no longer builds a tree nobody asked for, and it no longer fails with a message that
+looks like the repository's fault.
 
 ---
 
