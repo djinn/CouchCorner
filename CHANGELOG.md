@@ -176,6 +176,12 @@ Dates are the date the change landed on `main`, not the date of the first draft.
   `GITHUB_ENV`; under `set -u` that is one lost hop away from an unexplained failure. Each step now
   derives the answer from `PLATFORMS` itself. Found by executing the workflow's `run:` blocks
   locally instead of reading them.
+- Jobs created a SHA-1 workspace and then talked to a SHA-256 server, which fails with
+  `mismatched algorithms: client sha1; server sha256` before checkout returns. Each job now reads
+  one ref from the server, takes the length of the object id (40 is SHA-1, 64 is SHA-256) and sets
+  `init.defaultObjectFormat` before the workspace is created. The probe uses the same header
+  `actions/checkout` authenticates with, gives up after thirty seconds, and warns rather than
+  guessing if it gets no answer.
 - The image workflow no longer checks out the commit id named in the event. `actions/checkout`
   asks the server for that exact commit, and a run that starts after the branch has moved on — or
   before every mirror behind the push has the objects — dies with `couldn't find remote ref <sha>`

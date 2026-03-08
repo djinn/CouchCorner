@@ -763,6 +763,26 @@ was actually built, so an image never carries a tag describing a tree it did not
 `image` job refuses to build if `HEAD` differs from the commit `plan` resolved, because a branch
 that moves between jobs would otherwise produce four images with one tag and two trees.
 
+#### The workspace has to use the server's object format
+
+`git init` creates a SHA-1 repository. A server that stores its objects under SHA-256 refuses every
+fetch from such a client, and says exactly that:
+
+```
+fatal: mismatched algorithms: client sha1; server sha256
+```
+
+This one is total and it happens inside checkout, so no step of this repository can catch it. Each
+job therefore starts by reading one ref from the server and measuring the object id: 40 characters
+is SHA-1, 64 is SHA-256. It sets `git config --global init.defaultObjectFormat` accordingly
+*before* `actions/checkout` creates the workspace, so the repository git makes is one the server
+will talk to.
+
+The probe authenticates with the same header `actions/checkout` uses, is capped at thirty seconds
+per attempt (a route that cannot answer should cost half a minute, not the job), and if neither
+attempt answers it leaves git's default alone and warns rather than guessing — a wrong guess would
+turn a clear error into a confusing one.
+
 The reproduction and the recovery are in §8.10.
 
 ### 6.4 Run one gateway
@@ -1460,6 +1480,23 @@ an ancestor of `HEAD` (a warning, then `exit 0` building `HEAD`), and a commit t
 (five attempts, then `::error::` and `exit 1`). A run that cannot see the commit it was queued for
 says so; it no longer builds a tree nobody asked for, and it no longer fails with a message that
 looks like the repository's fault.
+
+The second checkout failure is about the object format, not the commit. A client whose repository
+was created with SHA-1 and a server that stores SHA-256 objects cannot exchange a single packfile:
+
+```
+$ git init . && git remote add origin <sha256 server> && git fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+fatal: mismatched algorithms: client sha1; server sha256
+
+$ git config --global init.defaultObjectFormat sha256 && git init . && git fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+workspace format: sha256
+fetched: 40a2140 c1
+```
+
+The step in §6.3 reads the length of the server's object ids to decide which of the two to set, and
+both outcomes were exercised: a SHA-256 server produced `init.defaultObjectFormat = sha256` in the
+job's git configuration, and a route that cannot answer produced the warning and exited `0` in
+under the thirty-second cap instead of hanging the job.
 
 ---
 
