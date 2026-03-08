@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2025-07-02
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: compatibility
 
 ## Context

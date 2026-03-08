@@ -2,6 +2,7 @@
 
 - Status: accepted (temporary)
 - Date: 2026-11-05
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: platform, frontend
 
 ## Context

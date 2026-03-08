@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-01-08
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L12 (`cc_migration`)
 
 ## Context

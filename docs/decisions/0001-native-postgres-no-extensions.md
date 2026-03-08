@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2024-08-21
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: platform
 
 ## Context

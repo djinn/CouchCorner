@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2024-12-11
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: protocol
 
 ## Context

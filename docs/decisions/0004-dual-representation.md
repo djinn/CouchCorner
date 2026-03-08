@@ -2,6 +2,7 @@
 
 - Status: accepted, under measurement
 - Date: 2025-01-16
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: storage, query
 
 ## Context

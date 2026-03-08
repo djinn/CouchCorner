@@ -2,6 +2,8 @@
 
 Status: accepted, Date: 2025-01-17
 
+Author: Supreet Sethi <supreet.sethi@gmail.com>
+
 ## Context
 
 Certified Couchbase SDKs authenticate with SASL. The mechanisms they actually negotiate are

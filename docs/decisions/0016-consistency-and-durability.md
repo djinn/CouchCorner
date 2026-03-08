@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2025-12-04
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L11 (`cc_consistency`)
 
 ## Context

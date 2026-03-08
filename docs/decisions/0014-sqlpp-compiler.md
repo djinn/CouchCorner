@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2025-10-08
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L9 (`cc_sqlpp`)
 
 ## Context

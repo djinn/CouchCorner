@@ -2,6 +2,8 @@
 
 Status: accepted, Date: 2025-06-04
 
+Author: Supreet Sethi <supreet.sethi@gmail.com>
+
 ## Context
 
 A binary-protocol connection must answer requests in order and must not let one client consume

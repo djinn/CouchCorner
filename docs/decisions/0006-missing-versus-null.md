@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-04-27
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: query
 
 ## Context

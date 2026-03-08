@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-02-11
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L13 (`cc_management`, bootstrap subset)
 
 ## Context

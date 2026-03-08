@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-03-04
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L13 (`:couchcorner` release application, deployment)
 
 ## Context

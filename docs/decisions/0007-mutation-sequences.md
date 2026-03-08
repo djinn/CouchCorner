@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-09-08
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Deciders: consistency, replication
 
 ## Context

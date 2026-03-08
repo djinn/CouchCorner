@@ -2,6 +2,8 @@
 
 Status: accepted, Date: 2025-03-11
 
+Author: Supreet Sethi <supreet.sethi@gmail.com>
+
 ## Context
 
 The binary protocol lets a client attach a durability requirement to a mutation: `majority`,

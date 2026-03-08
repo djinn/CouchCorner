@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-03-06
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L13 (packaging)
 
 ## Context

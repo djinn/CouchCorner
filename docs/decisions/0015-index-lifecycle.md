@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2025-11-14
+- Author: Supreet Sethi <supreet.sethi@gmail.com>
 - Layer: L10 (`cc_index`)
 
 ## Context
